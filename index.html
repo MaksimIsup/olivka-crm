@@ -1,0 +1,622 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#232720">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Оливка">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="icon" href="favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<title>Оливка · CRM</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Manrope:wght@700;800&display=swap" rel="stylesheet">
+<style>
+:root{--brand:#879A49;--brand-d:#5E6E2E;--brand-btn:#6E7F38;--brand-soft:#DCE6CD;--side:#232720;--side2:#2E342A;--bg:#F5F6F1;--card:#fff;--line:#E4E7DC;--line2:#EEF0E8;--ink:#232720;--ink2:#4B5045;--muted:#7C8275;--good:#4E7A3A;--good-soft:#EAF1E0;--bad:#B9502D;--bad-soft:#FBEDE6;--warn:#A7741A;--warn-soft:#FBF3E0;--sh:0 1px 2px rgba(35,39,32,.05),0 4px 14px rgba(35,39,32,.05);--r:14px;}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{margin:0}
+body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;background:var(--bg);color:var(--ink);font-size:14px;line-height:1.45;-webkit-font-smoothing:antialiased}
+@keyframes pop{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@keyframes fade{from{opacity:0}to{opacity:1}}
+
+/* вход */
+.login-wrap{min-height:100vh;display:grid;place-items:center;padding:20px;background:radial-gradient(900px 480px at 50% -12%,#E6ECD2,transparent 70%),var(--bg)}
+.login{width:100%;max-width:380px;background:#fff;border:1px solid var(--line);border-radius:16px;padding:28px;box-shadow:0 24px 60px rgba(20,28,45,.12);animation:pop .4s ease both}
+.stack{display:flex;flex-direction:column;gap:12px;margin-top:20px}
+button.block{width:100%;padding:11px;margin-top:4px}
+
+/* каркас: тёмное меню слева, светлая рабочая зона */
+.shell{display:grid;grid-template-columns:232px minmax(0,1fr);min-height:100vh}
+.side{background:linear-gradient(180deg,var(--side),#1b1f17);color:#c4cbda;padding:16px 12px;position:sticky;top:0;height:100vh;display:flex;flex-direction:column;gap:4px;overflow-y:auto}
+.brand{display:flex;align-items:center;gap:10px;padding:6px 8px 18px}
+.brand b{display:block;font-size:15px;letter-spacing:-.01em;color:#fff}
+.brand small{color:#7f8aa3;font-size:12px}
+.logo{width:36px;height:36px;border-radius:10px;background:linear-gradient(135deg,#879A49,#5E6E2E);color:#fff;display:grid;place-items:center;font-weight:800;font-size:17px;box-shadow:0 6px 14px rgba(0,0,0,.35);flex:none}
+.brand.big .logo{width:44px;height:44px;font-size:20px}
+.brand.big b{color:var(--ink)}
+.brand.big small{color:var(--muted)}
+#nav{display:flex;flex-direction:column;gap:2px}
+#nav a{position:relative;display:flex;align-items:center;gap:11px;padding:9px 12px;border-radius:9px;color:#b4bdd0;text-decoration:none;font-size:14px;transition:background .18s,color .18s}
+#nav a svg{width:18px;height:18px;flex:none;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;opacity:.8;transition:opacity .18s}
+#nav a:hover{background:var(--side2);color:#fff}
+#nav a.on{background:rgba(135,154,73,.16);color:#fff;font-weight:600}
+#nav a.on::before{content:"";position:absolute;left:-12px;top:8px;bottom:8px;width:3px;border-radius:0 3px 3px 0;background:#879A49}
+#nav a.on svg{opacity:1;color:#DCE6CD}
+#nav .grp{font-size:10.5px;text-transform:uppercase;letter-spacing:.09em;color:#5f6b82;padding:16px 12px 6px;font-weight:600}
+.side-foot{margin-top:auto;display:flex;gap:10px;align-items:center;padding:12px 8px 4px;border-top:1px solid rgba(255,255,255,.07)}
+.avatar,.av{display:inline-grid;place-items:center;border-radius:50%;background:linear-gradient(135deg,#DCE6CD,#B9C98A);color:var(--brand-d);font-weight:700;flex:none}
+.avatar{width:36px;height:36px;font-size:13px}
+.av{width:26px;height:26px;font-size:11px;margin-right:8px;vertical-align:middle}
+.who-box{min-width:0}
+.who-box div{font-weight:600;color:#fff;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.who-box small{color:#7f8aa3;font-size:12px}
+
+.content{min-width:0}
+.topbar{position:sticky;top:0;z-index:20;display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 26px;background:#fff;border-bottom:1px solid var(--line)}
+.crumb{font-weight:650;font-size:16px;color:var(--ink)}
+.top-r{display:flex;align-items:center;gap:10px}
+.bell-wrap{position:relative}
+main{padding:22px 26px 48px;max-width:1360px;width:100%}
+main>*{animation:pop .35s ease both}
+
+/* общее */
+h2{margin:0;font-size:23px;letter-spacing:-.02em;font-weight:700}
+h3{margin:0;font-size:14.5px;font-weight:650;color:var(--ink)}
+.ph{display:flex;justify-content:space-between;align-items:flex-end;flex-wrap:wrap;gap:10px;margin:2px 0 18px}
+.ph p{margin:4px 0 0;color:var(--muted);font-size:13.5px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:20px;margin-bottom:16px;box-shadow:var(--sh)}
+.card.flush{padding:0;overflow:hidden}
+.ch{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:14px;flex-wrap:wrap}
+.muted{color:var(--muted);font-size:13px}
+.err{color:var(--bad);font-size:13px;min-height:1em;margin-top:6px}
+.overdue{color:var(--bad);font-weight:600}
+.empty{padding:36px 10px;text-align:center;color:var(--muted)}
+a{color:var(--brand)}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+@media (max-width:980px){.grid2{grid-template-columns:1fr}}
+
+/* виджеты-показатели (как карточки дашборда amoCRM) */
+.stats{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:14px;margin-bottom:16px}
+.stat{background:#fff;border:1px solid var(--line);border-radius:var(--r);padding:16px 18px;box-shadow:var(--sh);position:relative;overflow:hidden;transition:transform .2s,box-shadow .2s}
+.stat::after{content:"";position:absolute;left:0;right:0;top:0;height:3px;background:var(--sc,#c3cbd9)}
+.stat:hover{transform:translateY(-2px);box-shadow:0 10px 24px rgba(20,28,45,.09)}
+.stat .lbl{font-size:12.5px;color:var(--muted);display:flex;align-items:center;gap:8px;text-transform:none}
+.stat .dot{width:8px;height:8px;border-radius:50%;background:#c3cbd9;flex:none}
+.stat b{display:block;margin-top:10px;font-size:26px;font-weight:700;letter-spacing:-.02em;font-variant-numeric:tabular-nums;color:var(--ink)}
+.stat .hint{font-size:12px;color:var(--muted);margin-top:4px}
+.stat.good .dot{background:var(--good)} .stat.good b{color:var(--good)} .stat.good{--sc:var(--good)}
+.stat.bad .dot{background:var(--bad)} .stat.bad b{color:var(--bad)} .stat.bad{--sc:var(--bad)}
+.stat.warn .dot{background:#e0a33b} .stat.warn{--sc:#e0a33b}
+.stat.brand .dot{background:var(--brand)} .stat.brand{--sc:var(--brand)}
+
+/* формы и кнопки */
+label{display:flex;flex-direction:column;gap:6px;font-size:12.5px;color:var(--ink2);font-weight:550}
+input,select,textarea{font:inherit;font-size:14px;padding:9px 11px;border:1px solid #d3d9e4;border-radius:9px;background:#fff;color:var(--ink);width:100%;transition:border-color .18s,box-shadow .18s}
+input:focus,select:focus,textarea:focus{outline:none;border-color:var(--brand);box-shadow:0 0 0 3px rgba(135,154,73,.16)}
+input[type=checkbox]{width:17px;height:17px;accent-color:var(--brand);cursor:pointer}
+.form{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px 14px;align-items:end}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;margin-top:12px}
+.row-end{display:flex;justify-content:flex-end;align-items:center;gap:10px;margin-top:14px;flex-wrap:wrap}
+button{font:inherit;font-size:14px;font-weight:600;padding:9px 16px;border:0;border-radius:9px;background:var(--brand);color:#fff;cursor:pointer;box-shadow:0 1px 2px rgba(0,0,0,.08);transition:transform .12s,box-shadow .2s,filter .2s,background .2s}
+button:hover{filter:brightness(1.06);box-shadow:0 6px 16px rgba(135,154,73,.25)}
+button:active{transform:scale(.97)}
+button.ghost{background:#fff;color:var(--ink2);border:1px solid var(--line);box-shadow:none}
+button.ghost:hover{background:#f7f9fc;filter:none;box-shadow:none}
+button.danger{background:#fff;color:var(--bad);border:1px solid #f1cbc6;box-shadow:none}
+button.danger:hover{background:var(--bad-soft);filter:none;box-shadow:none}
+button.x{padding:2px 9px;font-size:16px;line-height:1.3;border-radius:8px}
+button.sm{padding:6px 11px;font-size:13px}
+
+/* таблицы и плашки */
+.tbl-wrap{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th{font-size:11.5px;color:var(--muted);font-weight:600;text-transform:uppercase;letter-spacing:.05em;text-align:left;padding:11px 14px;border-bottom:1px solid var(--line);background:#f8f9fc;white-space:nowrap}
+td{padding:11px 14px;border-bottom:1px solid var(--line2);vertical-align:middle}
+tbody tr{transition:background .15s}
+tbody tr:hover td{background:#f8faff}
+.is-done td{opacity:.55}
+.is-done .ttl2{text-decoration:line-through}
+.ttl2{font-weight:600}
+.toolbar{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:12px 14px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.seg{display:inline-flex;background:#eef1f6;border-radius:10px;padding:3px;gap:2px}
+.seg button{background:transparent;color:var(--ink2);box-shadow:none;padding:6px 12px;font-weight:550;font-size:13px;border-radius:7px}
+.seg button:hover{filter:none;box-shadow:none;background:rgba(255,255,255,.7)}
+.seg button.on{background:#fff;color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.1)}
+.pill{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:600;background:#eef1f6;color:var(--ink2);white-space:nowrap}
+.pill.brand{background:var(--brand-soft);color:var(--brand-d)}
+.pill.good{background:var(--good-soft);color:var(--good)}
+.pill.bad{background:var(--bad-soft);color:var(--bad)}
+.pill.warn{background:var(--warn-soft);color:var(--warn)}
+.sdot{width:7px;height:7px;border-radius:50%;background:var(--sc,#999)}
+.person{display:inline-flex;align-items:center;white-space:nowrap}
+select.inline{width:auto}
+
+/* воронка (канбан, цветные колонки как в amoCRM) */
+.kanban{display:grid;grid-template-columns:repeat(5,minmax(218px,1fr));gap:14px;overflow-x:auto;padding:2px 2px 10px}
+.col{background:#e8ecf3;border-radius:14px;padding:10px;min-height:340px;display:flex;flex-direction:column;gap:10px;border-top:3px solid var(--sc);transition:background .2s,box-shadow .2s}
+.col.over{background:#dbe5c4;box-shadow:inset 0 0 0 2px var(--brand)}
+.col-head{display:flex;align-items:center;justify-content:space-between;padding:4px 6px 0;font-weight:650;font-size:13.5px}
+.col-head .t{display:flex;align-items:center;gap:8px}
+.col-head .t::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--sc)}
+.col .sum{padding:0 6px 4px;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+.kcard{background:#fff;border-radius:10px;padding:12px 12px 10px;box-shadow:0 1px 2px rgba(20,28,45,.07),0 2px 8px rgba(20,28,45,.04);border-left:3px solid var(--sc);cursor:grab;transition:transform .18s,box-shadow .18s}
+.kcard:hover{transform:translateY(-2px);box-shadow:0 10px 22px rgba(20,28,45,.11)}
+.kcard:active{cursor:grabbing}
+.kcard .top{display:flex;justify-content:space-between;align-items:center;font-size:11.5px;color:var(--muted);gap:6px}
+.kcard .ttl{font-weight:600;margin:8px 0 2px;font-size:14px;line-height:1.3}
+.kcard .who{font-size:12.5px;color:var(--ink2)}
+.kcard .foot{display:flex;justify-content:space-between;align-items:center;margin-top:10px;gap:8px}
+.kcard .foot{flex-direction:column;align-items:stretch;gap:8px}
+.kcard .amt{white-space:nowrap}
+.kcard .foot select{width:100%;max-width:none;box-sizing:border-box;padding:7px 10px;font-size:13px}
+.kcard .mgr{margin-top:8px;font-size:11.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.kcard .who,.kcard .ttl{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.kcard .amt{font-weight:700;font-size:14px;font-variant-numeric:tabular-nums}
+.kcard select{padding:5px 8px;font-size:12.5px;border-radius:8px;width:auto;max-width:150px}
+.drop{border:1.5px dashed #c5cdd9;border-radius:10px;padding:18px 10px;text-align:center;color:var(--muted);font-size:12.5px}
+
+/* калькулятор */
+.calc-box{background:#f7f9fc;border:1px solid var(--line);border-radius:10px;padding:6px 16px;margin-top:16px}
+.kv{display:flex;justify-content:space-between;gap:12px;padding:9px 0;border-bottom:1px dashed #d6dce7;font-size:14px}
+.kv:last-child{border-bottom:0}
+.kv.total{font-size:16px;font-weight:700;padding-top:12px}
+.kv b{font-variant-numeric:tabular-nums}
+
+/* задачи и уведомления */
+.bell{position:relative;width:40px;height:40px;border-radius:10px;background:#fff;border:1px solid var(--line);display:grid;place-items:center;color:var(--ink2);padding:0;margin:0;box-shadow:none}
+.bell:hover{background:#f7f9fc;filter:none;box-shadow:none}
+.bell svg{width:19px;height:19px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.badge-n{position:absolute;top:-5px;right:-5px;min-width:19px;height:19px;border-radius:10px;background:var(--bad);color:#fff;font-size:11px;font-weight:700;display:grid;place-items:center;padding:0 5px;border:2px solid #fff}
+.notes{position:absolute;right:0;top:48px;width:360px;max-height:440px;overflow:auto;background:#fff;border:1px solid var(--line);border-radius:12px;box-shadow:0 18px 40px rgba(20,28,45,.16);z-index:30;animation:pop .2s ease both}
+.np-h{display:flex;justify-content:space-between;align-items:center;padding:12px 14px;border-bottom:1px solid var(--line)}
+.note{padding:12px 14px;border-bottom:1px solid var(--line2);cursor:pointer;transition:background .15s}
+.note:hover{background:#f7f9fc}
+.note.new{background:#f7fbee;box-shadow:inset 3px 0 0 var(--brand)}
+.note .n-t{font-weight:600;font-size:13.5px}
+.note .n-b{font-size:12.5px;color:var(--ink2);margin-top:2px}
+.note .n-d{font-size:11.5px;color:var(--muted);margin-top:5px}
+.toast{position:fixed;bottom:22px;right:22px;background:var(--side);color:#fff;padding:12px 16px;border-radius:10px;font-size:14px;box-shadow:0 14px 34px rgba(0,0,0,.25);z-index:60;animation:pop .3s ease both;transition:opacity .3s;max-width:360px}
+.toast.bad{background:var(--bad)}
+
+/* карточка-окно (как карточка сделки) */
+.modal-bg{position:fixed;inset:0;background:rgba(14,20,32,.45);display:grid;place-items:center;padding:20px;z-index:50;animation:fade .2s ease both}
+.modal{background:#fff;border-radius:16px;padding:22px 24px;width:100%;max-width:640px;max-height:88vh;overflow:auto;box-shadow:0 30px 70px rgba(14,20,32,.3);animation:pop .28s ease both}
+.modal .form{margin-bottom:4px}
+#main tbody tr[onclick]:hover td{background:#f5f8ff}
+.modal table td{padding:9px 10px}
+
+/* адаптив */
+@media (max-width:860px){
+  .shell{grid-template-columns:1fr}
+  .topbar{padding:10px 16px}
+  main{padding:16px}
+}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+/* визуальная полировка по концепции Business OS: метрики, нажатия, отклик */
+.stat{cursor:default}
+.stat.link{cursor:pointer}
+.stat.link:focus-visible,.stat.link:hover{outline:none;border-color:var(--brand);box-shadow:0 0 0 3px rgba(135,154,73,.14),0 10px 24px rgba(20,28,45,.09)}
+.stat.link:active{transform:scale(.985)}
+.stat b{transition:color .25s}
+.stat .hint{line-height:1.35}
+.stat .go{position:absolute;right:14px;top:16px;color:var(--muted);opacity:0;transform:translateX(-4px);transition:opacity .2s,transform .2s}
+.stat.link:hover .go{opacity:1;transform:none}
+button,a,.stat.link,#nav a{-webkit-tap-highlight-color:transparent}
+button:focus-visible,a:focus-visible,select:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+/* === Business OS: типографика, цвет, движение === */
+body{font-family:Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-feature-settings:"cv11","ss01";}
+button{background:var(--brand-btn)}
+.stat b{font-family:Inter,system-ui,sans-serif;font-weight:700}
+@keyframes rise{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@keyframes scaleIn{from{opacity:0;transform:scale(.98)}to{opacity:1;transform:none}}
+@keyframes numIn{from{opacity:.35;transform:translateY(3px)}to{opacity:1;transform:none}}
+main>*{animation:rise .18s cubic-bezier(.22,1,.36,1) both}
+.modal{animation:scaleIn .18s cubic-bezier(.22,1,.36,1) both}
+.login{animation:scaleIn .2s cubic-bezier(.22,1,.36,1) both}
+.stat b{animation:numIn .45s cubic-bezier(.22,1,.36,1) both}
+button{transition:transform .1s ease,background-color .12s ease,box-shadow .12s ease,filter .12s ease,color .12s ease}
+button:active{transform:scale(.98)}
+.stat{transition:transform .2s cubic-bezier(.22,1,.36,1),box-shadow .2s cubic-bezier(.22,1,.36,1),border-color .2s ease}
+.kcard{transition:transform .2s cubic-bezier(.22,1,.36,1),box-shadow .2s cubic-bezier(.22,1,.36,1)}
+.col{transition:background-color .2s ease,box-shadow .2s ease}
+.toast{transition:opacity .2s ease}
+#nav a{transition:background-color .15s ease,color .15s ease}
+input:focus,select:focus,textarea:focus{border-color:var(--brand);box-shadow:0 0 0 3px rgba(135,154,73,.22)}
+th{color:var(--ink2)}
+.side .brand b{font-family:Inter,system-ui,sans-serif}
+
+
+/* === Мобильная версия === */
+html{touch-action:manipulation;-webkit-text-size-adjust:100%}
+a,button,input,select,textarea,[onclick]{touch-action:manipulation}
+.mbtn,.mscrim,.mdrawer{display:none}
+.brand-link{display:inline-flex;align-items:center;gap:10px;color:inherit;text-decoration:none;border-radius:12px}
+.brand-link:active{transform:scale(.98)}
+.logo-img{height:36px;width:auto;aspect-ratio:134/112;border-radius:8px;display:block;flex:none;object-fit:contain}
+.brand.big .logo-img{height:48px}
+@media (max-width:820px){
+  .shell{grid-template-columns:1fr}
+  .side{position:fixed;left:0;top:0;bottom:0;width:280px;max-width:84vw;z-index:70;transform:translateX(-102%);transition:transform .26s cubic-bezier(.22,1,.36,1);box-shadow:none;overflow-y:auto}
+  body.menu-open .side{transform:none;box-shadow:12px 0 40px rgba(0,0,0,.35)}
+  .side{flex-direction:column;align-items:stretch;justify-content:flex-start;padding:calc(18px + env(safe-area-inset-top)) 12px 24px;gap:4px}
+  .side .brand{padding:6px 8px 18px;justify-content:flex-start}
+  .side .brand small{display:block}
+  #nav{display:flex;flex-direction:column;gap:2px;flex:none;overflow:visible}
+  #nav a{white-space:normal;padding:12px 12px;min-height:46px;font-size:15px}
+  #nav a.on::before{display:block}
+  #nav .grp{display:block}
+  .side-foot{display:flex;margin-top:auto}
+  .mscrim{display:block;position:fixed;inset:0;background:rgba(14,20,32,.45);z-index:65;opacity:0;pointer-events:none;transition:opacity .24s ease}
+  body.menu-open .mscrim{opacity:1;pointer-events:auto}
+  .mbtn{display:inline-flex;align-items:center;justify-content:center;flex:none;width:44px;height:44px;border:0;border-radius:12px;background:var(--card);color:var(--ink);box-shadow:var(--sh);padding:0;min-height:44px}
+  .mbtn svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+  .topbar{position:sticky;top:0;z-index:30;display:flex;align-items:center;gap:10px;padding:10px 12px;padding-top:calc(10px + env(safe-area-inset-top));background:var(--bg)}
+  .topbar #crumb,.topbar h1{font-size:17px;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  main{padding:12px 12px calc(24px + env(safe-area-inset-bottom));max-width:100%}
+  .grid2{grid-template-columns:1fr}
+  .stats{grid-template-columns:1fr 1fr;gap:10px}
+  .stat{padding:12px 13px;border-radius:14px}
+  .stat b{font-size:21px}
+  .card{padding:14px;border-radius:14px}
+  .card.flush{padding:0}
+  .modal-bg{padding:0;place-items:end center}
+  .modal{max-width:100%;width:100%;max-height:92vh;border-radius:18px 18px 0 0;padding:18px 16px calc(24px + env(safe-area-inset-bottom));animation:sheetUp .26s cubic-bezier(.22,1,.36,1) both}
+  .form{grid-template-columns:1fr}
+  .form input,.form select,.form textarea{width:100%;min-height:46px}
+  input,select,textarea{font-size:16px}
+  button{min-height:44px}
+  .tbl-wrap{overflow:visible}
+  /* заказы и прочие таблицы: компактные строки-карточки */
+  table.m-cards thead{display:none}
+  table.m-cards,table.m-cards tbody,table.m-cards tr,table.m-cards td{display:block;width:100%}
+  table.m-cards tr{background:#fff;border:1px solid var(--line);border-radius:12px;padding:8px 11px;margin:0 0 8px;box-shadow:var(--sh)}
+  table.m-cards td{border:0;padding:2px 0;text-align:left!important;font-size:13px;line-height:1.35}
+  table.m-cards td:first-child{font-weight:600;font-size:14px}
+  table.m-cards td b{font-size:14px}
+  /* заказы на телефоне: компактная карточка в 2 строки, всё по центру */
+  #ordersBody{display:block}
+  .card.flush:has(#ordersBody){padding:6px}
+  .card.flush:has(#ordersBody) table{display:block}
+  .card.flush:has(#ordersBody) thead{display:none}
+  #ordersBody tr.orow{display:grid;grid-template-columns:auto 1fr auto auto;grid-template-areas:"no sum stage del" "prod prod due due";gap:4px 8px;align-items:center;padding:6px 10px;margin:0 0 5px;border:1px solid var(--line);border-radius:10px;background:#fff;box-shadow:var(--sh)}
+  #ordersBody tr.orow td{border:0;padding:0;font-size:12px;line-height:1.2;min-width:0;display:flex;align-items:center}
+  #ordersBody .c-no{grid-area:no}
+  #ordersBody .c-sum{grid-area:sum;justify-content:center;font-size:13px;white-space:nowrap}
+  #ordersBody .c-stage{grid-area:stage}
+  #ordersBody .c-stage select{min-height:26px;height:26px;padding:0 22px 0 8px;font-size:11.5px;width:auto;max-width:110px}
+  #ordersBody .c-del{grid-area:del}
+  #ordersBody .c-del .x{min-height:24px;width:24px;height:24px;padding:0;font-size:14px;line-height:1}
+  #ordersBody .c-prod{grid-area:prod;font-weight:600;font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+  #ordersBody .c-due{grid-area:due;justify-content:flex-end;color:var(--muted);font-size:11px;white-space:nowrap}
+  #ordersBody .c-buyer{display:none}
+  #ordersBody .m-buyer{color:var(--muted);font-weight:400}
+  #ordersBody .c-qty,#ordersBody .c-mgr{display:none}
+  #ordersBody .pill{font-size:10.5px;padding:1px 6px}
+  .kanban{grid-template-columns:repeat(5,84vw);gap:10px;scroll-snap-type:x mandatory}
+  .kanban>*{scroll-snap-align:start}
+  .notes{position:fixed;left:10px;right:10px;top:auto;bottom:calc(12px + env(safe-area-inset-bottom));width:auto;max-height:65vh}
+  .login{max-width:100%;margin:0 12px;padding:22px}
+}
+@keyframes sheetUp{from{transform:translateY(24px);opacity:0}to{transform:none;opacity:1}}
+@media (max-width:380px){.stats{grid-template-columns:1fr}}
+
+/* === Карточка заказа на телефоне: высота уменьшена в 2 раза (по скриншоту заказчика) === */
+@media (max-width:767px){
+  #ordersBody tr.orow{grid-template-areas:"no sum stage del" "prod prod due due";gap:0 6px;padding:3px 7px;margin:0 0 4px;border-radius:8px}
+  #ordersBody tr.orow td{font-size:11px;line-height:1}
+  #ordersBody .c-no .pill{padding:1px 6px;font-size:10px;line-height:1.2}
+  #ordersBody .c-sum{font-size:12px}
+  #ordersBody .c-stage select{min-height:20px;height:20px;padding:0 16px 0 6px;font-size:10px;max-width:96px}
+  #ordersBody .c-del .x{min-height:18px;width:18px;height:18px;font-size:11px}
+  #ordersBody .c-prod{font-size:11px;line-height:1.1}
+  #ordersBody .c-due{font-size:10px}
+}
+/* === Мобильная карточка заказа: высота в 2 раза меньше (сброс десктопного td{height:56px}) === */
+@media (max-width:820px){
+  .card.flush #ordersBody tr.orow{gap:0 6px!important;padding:3px 7px!important;margin:0 0 4px!important;border-radius:8px!important;align-items:center!important}
+  .card.flush #ordersBody tr.orow>td{height:auto!important;min-height:0!important;padding:0!important;font-size:11px!important;line-height:1.1!important}
+  .card.flush #ordersBody tr.orow>td.c-prod{font-size:11px!important}
+  .card.flush #ordersBody tr.orow>td.c-sum{font-size:12px!important}
+  .card.flush #ordersBody tr.orow>td.c-due{font-size:10px!important}
+  .card.flush #ordersBody tr.orow .pill{font-size:10px!important;padding:1px 6px!important;line-height:1.2!important}
+  .card.flush #ordersBody tr.orow .c-stage select{min-height:20px!important;height:20px!important;padding:0 16px 0 6px!important;font-size:10px!important;max-width:96px!important}
+  .card.flush #ordersBody tr.orow .c-del .x{min-height:18px!important;width:18px!important;height:18px!important;font-size:11px!important;padding:0!important}
+}
+/* === Кнопка копирования в окне заказа === */
+.copy-field .copy-row{position:relative;display:flex;align-items:center}
+.copy-field .copy-row input{flex:1;min-width:0;padding-right:40px}
+.copy-btn{position:absolute;right:6px;top:50%;transform:translateY(-50%);width:30px;height:30px;min-height:0;padding:0;border:0;border-radius:8px;background:transparent;color:var(--ink2);font-size:16px;line-height:1;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;box-shadow:none}
+.copy-btn:hover,.copy-btn:focus-visible{background:#EEF2E4;color:#6f8a1f;outline:none}
+.copy-btn:active{transform:translateY(-50%) scale(.92)}
+/* === Мобильная карточка заказа: скрытие лишних полей (специфичность выше правила td{display:flex}) === */
+@media (max-width:820px){
+  .card.flush #ordersBody tr.orow>td.c-qty,
+  .card.flush #ordersBody tr.orow>td.c-buyer,
+  .card.flush #ordersBody tr.orow>td.c-mgr{display:none!important}
+}
+/* === Сверка с эталоном (задача #64, доработка 3) === */
+/* вход: мягкая карточка по эталону, без старой тёмной тени */
+.login{box-shadow:0 18px 44px rgba(34,39,32,.10);border-radius:18px;border-color:var(--line)}
+/* калькулятор: числа плавно меняются, ширина не скачет */
+.kv b{transition:color .2s ease}
+/* воронка: соседние карточки сдвигаются плавно при перетаскивании */
+.col{transition:background-color .2s var(--ease),box-shadow .2s var(--ease)}
+.col.over{box-shadow:inset 0 0 0 2px var(--brand)}
+/* модальные окна: opacity + scale 0.98→1, 180–220 мс */
+.modal{animation:scaleIn .2s var(--ease) both}
+/* таблицы: строка 52–60 px, мягкая подсветка без мигания */
+tbody tr{transition:background-color .12s ease}
+/* карточки: задержка появления 25–35 мс (эталон, слайд 29) */
+.stats>.stat:nth-child(2){animation-delay:30ms}
+.stats>.stat:nth-child(3){animation-delay:60ms}
+.stats>.stat:nth-child(4){animation-delay:90ms}
+/* drag: карточка поднимается при перетаскивании (эталон, слайд 29: scale 1.02, 200–250 мс) */
+.kcard{transition:transform .22s var(--ease),box-shadow .22s var(--ease),opacity .22s var(--ease)}
+.kcard.dragging{transform:scale(1.02);box-shadow:0 14px 28px rgba(34,39,32,.18);opacity:.94;cursor:grabbing}
+@media (prefers-reduced-motion:reduce){.kcard.dragging{transform:none}}
+
+/* === Визуальный редизайн по эталону OLIVKA_CRM_Redesign (задача #64) ===
+   Только визуал: токены, типографика, компоненты, адаптив, движение.
+   Логика, поля, кнопки, фильтры, права и расчёты не менялись. */
+:root{
+  --brand:#879A49; --brand-d:#4F5F24; --brand-btn:#6E7F38; --brand-soft:#E7EDDA;
+  --side:#222720; --side2:#2C3328; --bg:#F4F5F0; --card:#FFFFFF;
+  --line:#E3E6DA; --line2:#EEF0E7; --ink:#222720; --ink2:#4A5044; --muted:#737B70;
+  --good:#4E7A3A; --good-soft:#E7EDDA; --bad:#B9502D; --bad-soft:#FBEBE4; --terra:#E36C47;
+  --warn:#8A6418; --warn-soft:#FBF3DF;
+  --sh:0 1px 2px rgba(34,39,32,.04),0 6px 18px rgba(34,39,32,.05);
+  --r:18px; --ease:cubic-bezier(.22,1,.36,1);
+}
+body{font-family:Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-size:14px;line-height:1.5;background:var(--bg);color:var(--ink)}
+h2,h3,.crumb,.brand b,.logo,.login .brand b{font-family:Manrope,Inter,system-ui,sans-serif}
+.brand b{font-weight:800}
+/* заголовок страницы 30–32 px, заголовок блока 16–18 px */
+h2{font-size:30px;line-height:1.15;font-weight:800;letter-spacing:-.02em;color:var(--ink)}
+h3{font-size:17px;font-weight:700;letter-spacing:-.01em}
+.ph{margin:0 0 22px;gap:12px}
+.ph p{font-size:14px;color:var(--muted)}
+.crumb{font-size:18px;font-weight:700;letter-spacing:-.01em}
+.muted,.hint,.kcard .top,.note .n-d,.stat .hint{font-size:14px}
+.avatar{font-size:14px}
+
+/* каркас: графитовое меню, светлая рабочая зона */
+.side{background:var(--side);border-right:0;width:auto}
+.shell{grid-template-columns:248px minmax(0,1fr)}
+.brand{padding:6px 10px 22px}
+.brand small{color:#9AA28F;font-size:14px}
+.brand.big small{color:var(--muted)}
+.logo{box-shadow:none}
+#nav a{padding:10px 12px;border-radius:12px;color:#C9CFBE;font-size:14px;font-weight:500;min-height:44px}
+#nav a svg{stroke-width:1.75}
+#nav a:hover{background:var(--side2);color:#fff}
+#nav a.on{background:var(--brand);color:#fff;font-weight:700}
+#nav a.on::before{display:none}
+#nav a.on svg{opacity:1;color:#fff}
+#nav .grp{color:#7E8875;font-size:11px;letter-spacing:.1em;padding:20px 12px 8px;font-weight:700}
+.side-foot{border-top:1px solid rgba(255,255,255,.08)}
+.who-box div{color:#fff;font-weight:600}
+.who-box small{color:#9AA28F}
+.avatar{background:var(--brand-soft);color:var(--brand-d);border-radius:12px}
+
+/* верхняя полоса: название раздела, уведомления, выход */
+.topbar{padding:14px 28px;background:var(--card);border-bottom:1px solid var(--line)}
+.bell{width:44px;height:44px;border-radius:12px;border-color:var(--line)}
+.bell svg{stroke-width:1.75}
+.badge-n{background:var(--terra)}
+main{padding:26px 28px 56px;max-width:1280px}
+
+/* карточки: радиус 18, отступ 22, тонкая граница, мягкая тень */
+.card{border-radius:var(--r);padding:22px;border-color:var(--line);box-shadow:var(--sh);margin-bottom:18px}
+.card.flush{padding:0}
+.card .ch{margin-bottom:16px}
+.stat{border-radius:var(--r);padding:20px 22px;border-color:var(--line);box-shadow:var(--sh)}
+.stat::after{height:3px;border-radius:18px 18px 0 0}
+.stat .lbl{font-size:14px;color:var(--muted);font-weight:500}
+/* крупные суммы 32–44 px с табличными цифрами */
+.stat b{font-family:Manrope,Inter,sans-serif;font-size:32px;font-weight:800;letter-spacing:-.02em;font-variant-numeric:tabular-nums;margin-top:12px;line-height:1.1}
+.stats{gap:16px;margin-bottom:18px}
+
+/* формы и кнопки: радиус 12, один главный CTA */
+input,select,textarea{border-radius:12px;border-color:#D5DACB;padding:11px 13px;font-size:14px;min-height:44px;background:#fff}
+input:focus,select:focus,textarea:focus{border-color:var(--brand);box-shadow:0 0 0 3px rgba(135,154,73,.22)}
+label{font-size:13px;color:var(--ink2);font-weight:600}
+button{border-radius:12px;padding:11px 18px;font-weight:600;font-size:14px;background:var(--brand-btn);min-height:44px}
+button:hover{filter:none;box-shadow:0 4px 14px rgba(110,127,56,.22)}
+button.ghost{border-color:var(--line);color:var(--ink2);background:#fff;font-weight:600}
+button.ghost:hover{background:var(--bg)}
+button.danger{border-radius:12px}
+button.sm{padding:8px 13px;min-height:38px;font-size:13px}
+button.x{min-height:32px;padding:4px 10px;border-radius:10px}
+.seg{background:var(--bg);border-radius:12px;padding:4px;border:1px solid var(--line)}
+.seg button{border-radius:9px;min-height:36px;padding:7px 14px}
+.seg button.on{background:var(--card);color:var(--ink);box-shadow:0 1px 3px rgba(34,39,32,.12)}
+.form{gap:14px 16px}
+.toolbar{padding:14px 18px;border-bottom:1px solid var(--line)}
+
+/* таблицы: строка 52–60 px, без вертикальных рамок, суммы справа */
+th{background:#fff;color:var(--muted);font-size:14px;font-weight:600;letter-spacing:.04em;text-transform:none;padding:14px 16px;border-bottom:1px solid var(--line)}
+td{padding:14px 16px;height:56px;border-bottom:1px solid var(--line2);font-size:14px}
+tbody tr:hover td{background:#F8FAF3}
+td.num,th.num,td:has(> b),.amt,.kv b{font-variant-numeric:tabular-nums}
+table td:last-child{text-align:right}
+
+/* плашки статусов */
+.pill{border-radius:999px;font-size:12.5px;font-weight:600;padding:4px 11px}
+.pill.brand{background:var(--brand-soft);color:var(--brand-d)}
+
+/* воронка: колонки 280 px, горизонтальная прокрутка внутри доски */
+.kanban{grid-template-columns:repeat(5,280px);gap:14px;overflow-x:auto;-webkit-overflow-scrolling:touch}
+.col{background:#EEF1E6;border-radius:var(--r);border-top:3px solid var(--sc);min-height:360px;padding:12px}
+.col.over{background:var(--brand-soft);box-shadow:inset 0 0 0 2px var(--brand)}
+.col-head{font-family:Manrope,Inter,sans-serif;font-size:15px;font-weight:700}
+.col .sum{font-size:14px;font-weight:600;color:var(--ink2);font-variant-numeric:tabular-nums}
+.kcard{border-radius:14px;padding:14px;box-shadow:0 1px 2px rgba(34,39,32,.06),0 4px 12px rgba(34,39,32,.04);border:1px solid var(--line2);border-left:3px solid var(--sc)}
+.kcard:active{transform:scale(1.02);box-shadow:0 14px 28px rgba(34,39,32,.16)}
+.kcard .ttl{font-size:15px;font-weight:700;white-space:normal}
+.kcard .who{font-size:14px;color:var(--ink2)}
+.kcard .amt{font-size:16px;font-weight:800}
+.kcard .mgr{font-size:13px}
+.kcard select{border-radius:10px;min-height:38px}
+
+/* калькулятор: поля слева, зона расчёта справа */
+@media (min-width:1024px){
+  .card:has(> #preview){display:grid;grid-template-columns:minmax(0,1fr) 340px;column-gap:28px;align-items:start}
+  .card:has(> #preview) > .form{grid-column:1;grid-row:1}
+  .card:has(> #preview) > .row-end{grid-column:1;grid-row:2}
+  .card:has(> #preview) > #preview{grid-column:2;grid-row:1 / span 2;margin-top:0;background:var(--bg)}
+}
+.calc-box{background:var(--bg);border:1px solid var(--line);border-radius:var(--r);padding:8px 18px;margin-top:18px}
+.kv{font-size:14px;padding:11px 0;border-bottom:1px solid var(--line2)}
+.kv b{min-width:9ch;text-align:right;font-variant-numeric:tabular-nums;animation:numIn .4s var(--ease) both}
+.kv.total{font-size:15px;font-weight:700;padding-top:14px;border-bottom:0}
+.kv.total b{font-family:Manrope,Inter,sans-serif;font-size:32px;font-weight:800;letter-spacing:-.02em}
+
+/* уведомления и окна */
+.notes{border-radius:var(--r);border-color:var(--line)}
+.toast{border-radius:14px}
+.modal{border-radius:var(--r);padding:24px;animation:scaleIn .2s var(--ease) both}
+.modal-bg{animation:fade .2s var(--ease) both}
+
+/* движение: появление разделов и карточек с задержкой 25–35 мс */
+main>*{animation:rise .2s var(--ease) both}
+main>*:nth-child(2){animation-delay:30ms}
+main>*:nth-child(3){animation-delay:60ms}
+main>*:nth-child(4){animation-delay:90ms}
+main>*:nth-child(n+5){animation-delay:120ms}
+.stats>.stat:nth-child(2){animation:rise .2s var(--ease) 30ms both}
+.stats>.stat:nth-child(3){animation:rise .2s var(--ease) 60ms both}
+.stats>.stat:nth-child(4){animation:rise .2s var(--ease) 90ms both}
+.stats>.stat:nth-child(n+5){animation:rise .2s var(--ease) 120ms both}
+.stat,.kcard,.col,.card{transition:transform .2s var(--ease),box-shadow .2s var(--ease),border-color .2s ease,background-color .2s ease}
+button{transition:transform .12s var(--ease),background-color .14s ease,box-shadow .14s ease,color .14s ease}
+button:active{transform:scale(.98)}
+
+/* === Адаптив: 320–480 одна колонка, 16 px, текст от 14 px === */
+@media (max-width:1023px){
+  .shell{grid-template-columns:minmax(0,1fr)}
+  .mbtn{display:inline-flex;align-items:center;justify-content:center;flex:none;width:44px;height:44px;border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--ink);box-shadow:none;padding:0}
+  .mbtn svg{stroke-width:1.8}
+  .side{position:fixed;left:0;top:0;bottom:0;width:284px;max-width:84vw;z-index:70;transform:translateX(-102%);transition:transform .24s var(--ease);box-shadow:none;overflow-y:auto;display:flex;flex-direction:column;align-items:stretch;padding:calc(18px + env(safe-area-inset-top)) 12px calc(24px + env(safe-area-inset-bottom))}
+  body.menu-open .side{transform:none;box-shadow:12px 0 40px rgba(0,0,0,.35)}
+  body:not(.menu-open) .side{transition:transform .18s ease}
+  .mscrim{display:block;position:fixed;inset:0;background:rgba(14,18,12,.45);z-index:65;opacity:0;pointer-events:none;transition:opacity .18s ease}
+  body.menu-open .mscrim{opacity:1;pointer-events:auto;transition:opacity .24s ease}
+  #nav a{white-space:normal;min-height:46px;font-size:15px}
+  #nav .grp{display:block}
+  .topbar{position:sticky;top:0;z-index:30;padding:10px 20px;gap:12px}
+  .topbar #crumb,.topbar .crumb{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  main{padding:20px}
+  .grid2{grid-template-columns:1fr}
+}
+@media (min-width:768px) and (max-width:1023px){
+  .grid2{grid-template-columns:1fr 1fr}
+  .stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .kanban{grid-template-columns:repeat(5,280px)}
+  main{padding:22px 24px}
+}
+@media (max-width:767px){
+  h2{font-size:26px}
+  .stat b{font-size:28px}
+  .kv.total b{font-size:28px}
+  .calc-box{padding:6px 14px}
+}
+@media (max-width:480px){
+  main{padding:16px 16px calc(24px + env(safe-area-inset-bottom))}
+  .topbar{padding:10px 16px;padding-top:calc(10px + env(safe-area-inset-top))}
+  .topbar #crumb,.topbar .crumb{font-size:17px}
+  h2{font-size:24px}
+  h3{font-size:16px}
+  .ph{margin-bottom:16px}
+  .stats{grid-template-columns:minmax(0,1fr);gap:12px}
+  .stat{padding:16px 18px}
+  .stat b{font-size:28px}
+  .card{padding:16px;border-radius:var(--r);margin-bottom:14px}
+  .card.flush{padding:0}
+  .muted,.hint{font-size:14px}
+  label{font-size:14px}
+  input,select,textarea{font-size:16px}
+  .form{grid-template-columns:minmax(0,1fr)}
+  .row,.row-end{gap:10px}
+  .row-end button,.row button{flex:1 1 auto}
+  .modal{padding:20px 16px calc(24px + env(safe-area-inset-bottom))}
+  .bell{width:44px;height:44px}
+  .kanban{grid-template-columns:repeat(5,280px);gap:12px;scroll-snap-type:x proximity}
+  .kanban>*{scroll-snap-align:start}
+  .toolbar{padding:12px}
+  .seg{width:100%}
+  .seg button{flex:1 1 0;min-width:0}
+  table th,table td{padding:12px 10px}
+  .kv.total b{font-size:26px}
+  .login{margin:0 16px;padding:22px}
+}
+@media (max-width:360px){
+  main{padding:14px}
+  .card{padding:14px}
+  .topbar{padding:10px 12px}
+}
+/* без горизонтального скролла страницы: длинные строки переносятся, таблицы скроллятся внутри своей рамки */
+.content,main{min-width:0;max-width:100%}
+main *{max-width:100%}
+.tbl-wrap{overflow-x:auto}
+.ph>*{min-width:0}
+h2,.crumb,.card h3,.stat .lbl{overflow-wrap:anywhere}
+
+/* движение: reduced-motion отключает всё */
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
+  .kcard:active,button:active{transform:none}
+}
+
+</style>
+</head>
+<body>
+<div class="mscrim" onclick="closeMenu()"></div>
+<div id="login" class="login-wrap" hidden>
+  <div class="login">
+    <a href="#home" class="brand-link brand big" aria-label="Оливка — на главную"><img class="logo-img" src="logo-mark.png" alt="Оливка" height="48"><div><b>Оливка</b><small>CRM для стикеров и питомцев</small></div></a>
+    <form class="stack" onsubmit="signIn(event)">
+      <label>Почта<input id="email" type="email" required autocomplete="username"></label>
+      <label>Пароль<input id="password" type="password" required autocomplete="current-password"></label>
+      <button class="block">Войти</button>
+      <div id="loginErr" class="err"></div>
+    </form>
+  </div>
+</div>
+
+<div id="app" class="shell" hidden>
+  <aside class="side">
+    <a href="#home" class="brand-link brand" aria-label="Оливка — на главную"><img class="logo-img" src="logo-mark.png" alt="Оливка" height="36"><div><b>Оливка</b><small>CRM</small></div></a>
+    <nav id="nav"></nav>
+    <div class="side-foot">
+      <span class="avatar" id="avatar">?</span>
+      <div class="who-box"><div id="who"></div><small id="whoRole"></small></div>
+    </div>
+  </aside>
+  <div class="content">
+    <header class="topbar">
+    <button type="button" class="mbtn" aria-label="Меню" onclick="toggleMenu()"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+      <div class="crumb" id="crumb"></div>
+      <div class="top-r">
+        <div class="bell-wrap">
+          <button class="bell" id="bellBtn" onclick="toggleNotes()" aria-label="Уведомления">
+            <svg viewBox="0 0 24 24"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg>
+            <span class="badge-n" id="bellCount" hidden></span>
+          </button>
+          <div class="notes" id="notesPanel" hidden></div>
+        </div>
+        <button class="ghost" onclick="signOut()">Выйти</button>
+      </div>
+    </header>
+    <main id="main"></main>
+  </div>
+</div>
+
+<script src="config.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
