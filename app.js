@@ -464,12 +464,12 @@ async function openOrder(id) {
       <label>Статус<select id="mStage">${ALL_STAGES.map(([k, l]) => `<option value="${k}"${k === o.stage ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
       <label>Менеджер<select id="mManager" ${isOwner ? '' : 'disabled'}>${teamCache.map(t => `<option value="${t.user_id}"${t.user_id === o.manager_id ? ' selected' : ''}>${esc(t.full_name)}</option>`).join('')}</select></label>
       <label>Количество, шт.${nf('mQty', o.qty)}</label>
-      <label>Цена за штуку, ₽<input value="${esc(o.price_per_unit)}" readonly></label>
+      ${isOwner ? `<label>Цена за штуку, ₽<input value="${esc(o.price_per_unit)}" readonly></label>` : ''}
       <div class="design-block">
         <label class="design-toggle"><input id="mDesign" type="checkbox" ${num(o.design_qty) ? 'checked' : ''}> Добавить дизайн</label>
         <div id="mDesignFields" class="form design-fields" hidden>
           ${designCountField('mDesignQty', o.design_qty)}
-          <label>Цена за дизайн, ₽<input id="mDesignPrice" type="number" value="${esc(designRate ?? '')}" min="0" step="0.01" inputmode="decimal" ${isOwner ? '' : 'readonly'} placeholder="Цена не задана"></label>
+          ${isOwner ? `<label>Цена за дизайн, ₽<input id="mDesignPrice" type="number" value="${esc(designRate ?? '')}" min="0" step="0.01" inputmode="decimal" placeholder="Цена не задана"></label>` : ''}
         </div>
       </div>
       <label>Срок сдачи<input id="mDue" type="date" value="${esc(o.due_date || '')}"></label>
@@ -486,13 +486,15 @@ async function openOrder(id) {
     </div>` : ''}
     <div class="row-end">
       ${isOwner ? `<button class="danger sm" onclick="deleteOrder('${o.id}')">Удалить заказ</button>` : ''}
-      <button id="mOrderSave" onclick="saveOrderCard('${o.id}')">Сохранить</button>
+      <button id="mOrderSave">Сохранить</button>
     </div>`);
 
+  const priceField = $('mDesignPrice');
   const updateTotal = () => {
     const designQty = $('mDesign').checked ? num($('mDesignQty').value) : 0;
-    const updated = { ...o, qty: num($('mQty').value), design_qty: designQty, design_price_per_unit: num($('mDesignPrice').value) };
-    $('mOrderTotal').textContent = money(orderSum(updated));
+    const rate = priceField ? priceField.valueAsNumber : designRate;
+    const updated = { ...o, qty: num($('mQty').value), design_qty: designQty, design_price_per_unit: rate };
+    $('mOrderTotal').textContent = designQty && (rate == null || Number.isNaN(rate)) ? '—' : money(orderSum(updated));
     if (eco) {
       const current = orderEconomics(updated, products, costs);
       const [cost, ad, fee, profit] = $('mOrderEconomics').querySelectorAll('b');
@@ -504,17 +506,22 @@ async function openOrder(id) {
     }
   };
   bindDesignToggle($('mDesign'), $('mDesignFields'), $('mDesignQty'), updateTotal);
-  ['mQty', 'mDesignQty', 'mDesignPrice'].forEach(id => $(id).addEventListener('input', updateTotal));
+  $('mQty').addEventListener('input', updateTotal);
+  $('mDesignQty').addEventListener('input', updateTotal);
+  priceField?.addEventListener('input', updateTotal);
+  $('mOrderSave').addEventListener('click', () => saveOrderCard(id, designRate));
 }
-async function saveOrderCard(id) {
+async function saveOrderCard(id, catalogDesignRate) {
   const submit = $('mOrderSave');
   if (submit.disabled) return;
   const design = $('mDesign').checked;
   const designQty = $('mDesignQty');
   const designPrice = $('mDesignPrice');
   if (design && !designQty.reportValidity()) return;
-  if (design && (designPrice.value === '' || !designPrice.reportValidity())) {
-    toast('Укажите цену за дизайн в карточке товара или заказа.', true);
+  const designRate = designPrice ? designPrice.valueAsNumber : catalogDesignRate;
+  if (design && designPrice && !designPrice.reportValidity()) return;
+  if (design && (designRate == null || Number.isNaN(designRate))) {
+    toast('Владелец должен указать цену за дизайн в карточке товара или заказа.', true);
     return;
   }
   const row = {
@@ -528,7 +535,7 @@ async function saveOrderCard(id) {
   };
   if (me.role === 'owner') {
     row.manager_id = $('mManager').value;
-    if (design) row.design_price_per_unit = designPrice.valueAsNumber;
+    if (design && designPrice) row.design_price_per_unit = designPrice.valueAsNumber;
   }
   submit.disabled = true;
   try { await upd('orders', id, row); closeModal(); toast('Заказ сохранён'); rerender(); }
@@ -587,7 +594,7 @@ async function calc() {
         <section class="card">
           <h3>Тираж и дизайн</h3>
           <div class="form">
-            <label>Товар <span aria-hidden="true">*</span><select name="product" required><option value="">Выберите товар</option>${products.map(p => `<option value="${esc(p.id)}">${esc(p.name)}${p.sale_price == null ? ' · цена не задана' : ' · ' + money(p.sale_price)}</option>`).join('')}</select></label>
+            <label>Товар <span aria-hidden="true">*</span><select name="product" required><option value="">Выберите товар</option>${products.map(p => `<option value="${esc(p.id)}">${esc(p.name)}${isOwner ? (p.sale_price == null ? ' · цена не задана' : ' · ' + money(p.sale_price)) : ''}</option>`).join('')}</select></label>
             <label>Количество товара, шт. <span aria-hidden="true">*</span><input name="qty" type="number" inputmode="numeric" min="1" max="2147483647" step="1" value="1" required></label>
             <div class="design-block">
               <label class="design-toggle"><input name="design" type="checkbox"> Добавить дизайн</label>
@@ -637,9 +644,10 @@ async function calc() {
       : 'Владелец должен указать цену за дизайн в карточке товара.';
     preview.innerHTML = `
       <div class="order-total"><span>Сумма заказа</span><strong>${total}</strong></div>
-      ${product ? `<div class="kv"><span>Товар, ${qty} шт.</span><b>${price == null ? '—' : money(price) + ' / шт.'}</b></div>
-      ${fields.design.checked ? `<div class="kv"><span>Дизайн, ${designs} шт.</span><b>${designRate == null ? '—' : money(designRate) + ' / шт.'}</b></div>` : ''}
-      ${missingPrice ? `<p class="err">${priceMessage}</p>` : ''}` : '<p class="muted">Выберите товар, чтобы увидеть цены.</p>'}
+      ${!product ? '<p class="muted">Выберите товар, чтобы увидеть сумму.</p>' : ''}
+      ${missingPrice ? `<p class="err">${priceMessage}</p>` : ''}
+      ${isOwner && product ? `<div class="kv"><span>Товар, ${qty} шт.</span><b>${price == null ? '—' : money(price) + ' / шт.'}</b></div>
+      ${fields.design.checked ? `<div class="kv"><span>Дизайн, ${designs} шт.</span><b>${designRate == null ? '—' : money(designRate) + ' / шт.'}</b></div>` : ''}` : ''}
       ${details && !missingPrice ? `<div class="kv"><span>Себестоимость и доставка</span><b>${money(result.cost)}</b></div>
       <div class="kv"><span>Реклама</span><b>${money(result.ad)}</b></div>
       <div class="kv"><span>Плата менеджера</span><b>${money(result.fee)}</b></div>
