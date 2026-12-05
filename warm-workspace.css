@@ -309,6 +309,6 @@ body{background:var(--bg);color:var(--ink);font-family:Inter,system-ui,-apple-sy
  position:absolute;inset-inline-start:13px;top:50%;width:18px;height:18px;
  transform:translateY(-50%);pointer-events:none;z-index:1;flex:none;
 }
-#main :is(.board-search,.orders-search)>input[type=search] {
+#main #fSearch, #main #oSearch {
  width:100%;min-width:0;padding-inline-start:40px;padding-inline-end:12px;
 }
