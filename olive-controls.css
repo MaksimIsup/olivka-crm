@@ -193,3 +193,26 @@
 @media(prefers-reduced-motion:reduce) {
   .olive-select-menu,.olive-select-arrow,.olive-select-trigger,.olive-select-option { animation:none!important; transition:none!important; }
 }
+
+/* Mobile tables are cards, not desktop table cells stretched to 52px. */
+@media(max-width:767px) {
+  #main .orders-table .order-record>td { height:auto; padding:0; border:0; min-height:0; }
+  #main:not([data-route=reports]):not([data-route=settings]) table.m-cards>tbody>tr>td { height:auto; min-height:0; padding:5px 0; }
+  #main[data-route=docs] table.m-cards>tbody>tr:not(:has(>td[colspan])) {
+    grid-template-columns:minmax(0,1fr) minmax(0,1fr); align-items:start; gap:7px 10px;
+  }
+  #main[data-route=docs] table.m-cards td:first-child { font-size:15px; }
+  #main[data-route=docs] table.m-cards td:first-child>div { overflow-wrap:anywhere; margin-top:4px; }
+  #main[data-route=docs] table.m-cards td:last-child { padding-top:8px; border-top:1px solid var(--line2); }
+  #main[data-route=finance] table.m-cards>tbody>tr:not(:has(>td[colspan])) {
+    grid-template-columns:minmax(0,1fr) auto; grid-template-areas:"date kind" "category category" "amount delete";
+    gap:6px 12px; align-items:center;
+  }
+  #main[data-route=finance] table.m-cards td:nth-child(1){grid-area:date}
+  #main[data-route=finance] table.m-cards td:nth-child(2){grid-area:kind;justify-self:end}
+  #main[data-route=finance] table.m-cards td:nth-child(3){grid-area:category}
+  #main[data-route=finance] table.m-cards td:nth-child(4){grid-area:amount}
+  #main[data-route=finance] table.m-cards td:nth-child(5){grid-area:delete}
+  #main[data-route=finance] table.m-cards td:nth-child(4) b { font-size:18px; }
+  #main[data-route=products] .card:has(#fxName) .tbl-wrap table tr { margin-bottom:9px; }
+}
