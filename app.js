@@ -1931,7 +1931,9 @@ function selectSync(view) {
   if (text.textContent !== label) { text.textContent = label; trigger.title = label; }
   const accessibleName = view.label + ': ' + label;
   if (trigger.getAttribute('aria-label') !== accessibleName) trigger.setAttribute('aria-label', accessibleName);
-  trigger.disabled = select.disabled;
+  if(trigger.disabled!==select.disabled)trigger.disabled=select.disabled;
+  const invalid=select.getAttribute('aria-invalid');
+  if(invalid!==null&&trigger.getAttribute('aria-invalid')!==invalid)trigger.setAttribute('aria-invalid',invalid);
   const required = String(select.required);
   if (trigger.getAttribute('aria-required') !== required) trigger.setAttribute('aria-required', required);
   wrap.dataset.empty = String(!value);
@@ -2118,9 +2120,13 @@ function calendarPosition(){
 }
 function calendarCommit(p,key){
   const field=p.field;
+  if(field.disabled||field.readOnly||!field.isConnected)return;
   const value=field.type==='datetime-local'?key+'T'+(p.time||'00:00'):key;
+  const before=field.value;
+  field.value=value;
+  if(!field.validity.valid){field.value=before;return;}
   calendarClose(true);
-  if(field.value!==value){field.value=value;field.dispatchEvent(new Event('input',{bubbles:true}));field.dispatchEvent(new Event('change',{bubbles:true}));}
+  if(before!==field.value){field.dispatchEvent(new Event('input',{bubbles:true}));field.dispatchEvent(new Event('change',{bubbles:true}));}
 }
 function calendarRender(p){
   const monthTitle=new Intl.DateTimeFormat('ru-RU',{month:'long',year:'numeric'}).format(new Date(p.year,p.month,1));
@@ -2185,20 +2191,30 @@ window.addEventListener('resize',calendarPosition);
 window.addEventListener('scroll',e=>{if(datePopup&&(!(e.target instanceof Node)||!datePopup.menu.contains(e.target)))calendarPosition();},true);
 window.visualViewport?.addEventListener('resize',calendarPosition);
 
+function syncWorkspaceHeaders() {
+  document.querySelectorAll('#main .card .ch h3').forEach(heading=>{
+    if(heading.dataset.oliveIcon)return;
+    heading.dataset.oliveIcon='1';
+    const name=heading.textContent.toLowerCase();
+    const icon=/платеж|платёж|расход|затрат|финанс/.test(name)?ICON.finance:/срок|задач/.test(name)?ICON.tasks:/товар/.test(name)?ICON.products:/контакт|покупател/.test(name)?ICON.clients:/документ/.test(name)?ICON.docs:/импорт/.test(name)?ICON.upload:/экспорт/.test(name)?ICON.download:(ICON[route]||ICON.home);
+    heading.insertAdjacentHTML('afterbegin',lineIcon(icon));
+  });
+}
 function syncOliveSelects() {
   if (openSelectView && !openSelectView.trigger.isConnected) selectClose();
   document.querySelectorAll('#main select, #modalBg select').forEach(enhanceSelect);
   document.querySelectorAll('#main input[type=date],#main input[type=datetime-local],#modalBg input[type=date],#modalBg input[type=datetime-local]').forEach(enhanceDate);
   if(datePopup && !datePopup.button.isConnected)calendarClose();
+  syncWorkspaceHeaders();
 }
 let selectSyncQueued = false;
 const selectObserver = new MutationObserver(records=>{
-  if (!records.some(r => r.type==='childList' || r.target.matches?.('select,option'))) return;
+  if (!records.some(r => r.type==='childList' || r.target.matches?.('select,option,input[type=date],input[type=datetime-local]'))) return;
   if(selectSyncQueued)return;
   selectSyncQueued=true;
   queueMicrotask(()=>{ selectSyncQueued=false; syncOliveSelects(); });
 });
-selectObserver.observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['disabled','selected','hidden','required']});
+selectObserver.observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['disabled','selected','hidden','required','aria-invalid']});
 document.addEventListener('pointerdown',e=>{
   if(openSelectView && !openSelectView.wrap.contains(e.target) && !openSelectView.popup.contains(e.target))selectClose();
 },true);
