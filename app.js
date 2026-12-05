@@ -69,9 +69,9 @@ const today = () => new Date().toISOString().slice(0, 10);
 const nowIso = () => new Date().toISOString();
 const fmtDT = iso => iso ? new Date(iso).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—';
 const initials = name => (name || '?').trim().split(/\s+/).slice(0, 2).map(w => w[0]).join('').toUpperCase();
-const stat = (label, value, tone = '', hint = '', go = '') => go
+const stat = (label, value, tone = '', hint = '', go = '', featured = false) => go
   ? `<div class="stat ${tone} link" role="button" tabindex="0" onclick="location.hash='${go}'" onkeydown="if(event.key==='Enter')location.hash='${go}'"><div class="lbl"><span class="dot"></span>${label}</div><b>${value}</b>${hint ? `<div class="hint">${hint}</div>` : ''}<span class="go">${lineIcon(ICON.forward)}</span></div>`
-  : `<div class="stat ${tone}"><div class="lbl"><span class="dot"></span>${label}</div><b>${value}</b>${hint ? `<div class="hint">${hint}</div>` : ''}</div>`;
+  : `<div class="stat ${tone}${featured ? ' featured' : ''}"><div class="lbl"><span class="dot"></span>${label}</div><b>${value}</b>${hint ? `<div class="hint">${hint}</div>` : ''}</div>`;
 // Числовое поле: при «0» поле выделяется и заменяется вводом, ведущие нули убираются
 const nf = (id, val, extra = '') => `<input class="num" id="${id}" type="text" inputmode="decimal" autocomplete="off" value="${esc(val)}" ${extra}>`;
 const phoneHref = p => 'tel:' + String(p || '').replace(/[^+\d]/g, '');
@@ -330,13 +330,16 @@ function go(r) {
   });
   const fn = { home, funnel, calc, orders, clients, tasks, docs, products, finance, reports, io, settings }[r];
   const main = $('main');
+  main.classList.remove('ui-enter');
   main.dataset.route = r;
   main.innerHTML = '<div class="workspace-loading" role="status"><span></span> Загрузка…</div>';
   if (pageChanged) {
     window.scrollTo(0, 0);
     main.focus({ preventScroll: true });
   }
-  Promise.resolve().then(fn).then(markCards).catch(err => {
+  Promise.resolve().then(fn).then(markCards).then(() => {
+    if (route === r && pageChanged) main.classList.add('ui-enter');
+  }).catch(err => {
     if (route === r) main.innerHTML = `<div class="card"><p class="err" role="alert">${esc(err.message)}</p><button class="ghost" onclick="rerender()">${lineIcon(ICON.refresh)}<span>Повторить</span></button></div>`;
   });
 }
@@ -486,6 +489,7 @@ async function home() {
   $('main').innerHTML = `
     <div class="ph"><div><h2>Главная</h2><p>Итоги за ${month}</p></div></div>
     <div class="stats">
+      ${stat('Чистая прибыль за месяц', money(net), net < 0 ? 'bad' : 'good', 'прибыль − обязательные − доп. расходы + доп. доходы', '', true)}
       ${stat('Выручка по заказам', money(m.amount), 'brand', '', 'reports')}
       ${stat('Себестоимость и доставка', money(m.cost), 'warn')}
       ${stat('Реклама', money(m.ad), 'warn')}
@@ -494,7 +498,6 @@ async function home() {
       ${stat('Обязательные платежи в месяц', money(fixedTotal), 'bad', '', 'finance')}
       ${stat('Доп. доходы', money(extraIncome), 'good')}
       ${stat('Доп. расходы', money(extraExpense), extraExpense ? 'bad' : '')}
-      ${stat('Чистая прибыль за месяц', money(net), net < 0 ? 'bad' : 'good', 'прибыль − обязательные − доп. расходы + доп. доходы')}
       ${stat('До безубыточности', gap > 0 ? ordersLeft + ' зак.' : 'покрыто', gap > 0 ? 'bad' : 'good', gap > 0 ? 'не хватает ' + money(gap) : 'обязательные платежи закрыты')}
       ${stat('Заказов в работе', inWork.length, 'brand', '', 'orders')}
       ${stat('Заказов просрочено', overdue.length, overdue.length ? 'bad' : '', '', 'orders')}
@@ -1870,13 +1873,31 @@ function exportMonthCsv(period) {
 }
 
 // ---------- импорт и экспорт (владелец) ----------
+// Visual file picker; native selection, validation and upload remain unchanged.
+function filePicker(id, accept = '', label = 'Выбрать файл') {
+  return `<span class="file-picker">
+    <span class="file-picker-action" aria-hidden="true">${lineIcon(ICON.upload)}<span>Выбрать файл</span></span>
+    <span class="file-picker-name" aria-live="polite">Файл не выбран</span>
+    <input type="file" id="${esc(id)}" ${accept ? `accept="${esc(accept)}"` : ''} aria-label="${esc(label)}" onchange="updateFilePicker(this)">
+  </span>`;
+}
+function updateFilePicker(input) {
+  const box = input.closest('.file-picker');
+  if (!box) return;
+  const name = input.files[0]?.name || '';
+  const caption = box.querySelector('.file-picker-name');
+  caption.textContent = name || 'Файл не выбран';
+  caption.title = name;
+  box.classList.toggle('has-file', Boolean(name));
+}
+
 async function io() {
   $('main').innerHTML = `<div class="ph"><div><h2>Импорт и экспорт</h2><p>Выгрузка в CSV открывается в Excel</p></div></div>
     <div class="card"><div class="ch"><h3>Экспорт</h3></div><div class="row">
       <button class="ghost" onclick="exportCsv('orders')">${lineIcon(ICON.orders)}<span>Заказы</span></button><button class="ghost" onclick="exportCsv('contacts')">${lineIcon(ICON.clients)}<span>Контакты</span></button><button class="ghost" onclick="exportCsv('finances')">${lineIcon(ICON.finance)}<span>Финансы</span></button></div></div>
     <div class="card"><div class="ch"><h3>Импорт контактов из CSV</h3></div>
       <p class="muted" style="margin:0 0 12px">Столбцы: имя, телефон, почта, ссылка, сегмент (B2C/B2B). Первая строка — заголовки.</p>
-      <div class="row"><input type="file" id="csvFile" accept=".csv" style="max-width:300px"><button onclick="importCsv()">${lineIcon(ICON.upload)}<span>Импортировать</span></button><span id="ioMsg" class="muted"></span></div></div>`;
+      <div class="row">${filePicker('csvFile', '.csv', 'Выбрать CSV для импорта')}<button onclick="importCsv()">${lineIcon(ICON.upload)}<span>Импортировать</span></button><span id="ioMsg" class="muted"></span></div></div>`;
 }
 function toCsv(rows) {
   if (!rows.length) return '';
@@ -1942,7 +1963,7 @@ async function docs() {
       <div class="form">
         <label style="grid-column:span 2">Название<input id="dTitle" placeholder="например, Договор с школой №5"></label>
         <label>Категория<select id="dCat">${DOC_CATS.map(c => `<option>${c}</option>`).join('')}</select></label>
-        <label style="grid-column:1/-1">Файл<input type="file" id="dFile"></label>
+        <label style="grid-column:1/-1">Файл${filePicker('dFile', '', 'Выбрать документ')}</label>
       </div>
       <div class="row-end"><span id="dMsg" class="muted"></span><button onclick="uploadDoc()">${lineIcon(ICON.upload)}<span>Загрузить</span></button></div></div>
     <div class="card flush">
