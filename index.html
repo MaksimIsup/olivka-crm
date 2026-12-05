@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
-<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#232720">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Оливка">
@@ -279,25 +279,6 @@ a,button,input,select,textarea,[onclick]{touch-action:manipulation}
   table.m-cards td{border:0;padding:2px 0;text-align:left!important;font-size:13px;line-height:1.35}
   table.m-cards td:first-child{font-weight:600;font-size:14px}
   table.m-cards td b{font-size:14px}
-  /* заказы на телефоне: компактная карточка в 2 строки, всё по центру */
-  #ordersBody{display:block}
-  .card.flush:has(#ordersBody){padding:6px}
-  .card.flush:has(#ordersBody) table{display:block}
-  .card.flush:has(#ordersBody) thead{display:none}
-  #ordersBody tr.orow{display:grid;grid-template-columns:auto 1fr auto auto;grid-template-areas:"no sum stage del" "prod prod due due";gap:4px 8px;align-items:center;padding:6px 10px;margin:0 0 5px;border:1px solid var(--line);border-radius:10px;background:#fff;box-shadow:var(--sh)}
-  #ordersBody tr.orow td{border:0;padding:0;font-size:12px;line-height:1.2;min-width:0;display:flex;align-items:center}
-  #ordersBody .c-no{grid-area:no}
-  #ordersBody .c-sum{grid-area:sum;justify-content:center;font-size:13px;white-space:nowrap}
-  #ordersBody .c-stage{grid-area:stage}
-  #ordersBody .c-stage select{min-height:26px;height:26px;padding:0 22px 0 8px;font-size:11.5px;width:auto;max-width:110px}
-  #ordersBody .c-del{grid-area:del}
-  #ordersBody .c-del .x{min-height:24px;width:24px;height:24px;padding:0;font-size:14px;line-height:1}
-  #ordersBody .c-prod{grid-area:prod;font-weight:600;font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
-  #ordersBody .c-due{grid-area:due;justify-content:flex-end;color:var(--muted);font-size:11px;white-space:nowrap}
-  #ordersBody .c-buyer{display:none}
-  #ordersBody .m-buyer{color:var(--muted);font-weight:400}
-  #ordersBody .c-qty,#ordersBody .c-mgr{display:none}
-  #ordersBody .pill{font-size:10.5px;padding:1px 6px}
   .kanban{grid-template-columns:repeat(5,84vw);gap:10px;scroll-snap-type:x mandatory}
   .kanban>*{scroll-snap-align:start}
   .notes{position:fixed;left:10px;right:10px;top:auto;bottom:calc(12px + env(safe-area-inset-bottom));width:auto;max-height:65vh}
@@ -306,28 +287,6 @@ a,button,input,select,textarea,[onclick]{touch-action:manipulation}
 @keyframes sheetUp{from{transform:translateY(24px);opacity:0}to{transform:none;opacity:1}}
 @media (max-width:380px){.stats{grid-template-columns:1fr}}
 
-/* === Карточка заказа на телефоне: высота уменьшена в 2 раза (по скриншоту заказчика) === */
-@media (max-width:767px){
-  #ordersBody tr.orow{grid-template-areas:"no sum stage del" "prod prod due due";gap:0 6px;padding:3px 7px;margin:0 0 4px;border-radius:8px}
-  #ordersBody tr.orow td{font-size:11px;line-height:1}
-  #ordersBody .c-no .pill{padding:1px 6px;font-size:10px;line-height:1.2}
-  #ordersBody .c-sum{font-size:12px}
-  #ordersBody .c-stage select{min-height:20px;height:20px;padding:0 16px 0 6px;font-size:10px;max-width:96px}
-  #ordersBody .c-del .x{min-height:18px;width:18px;height:18px;font-size:11px}
-  #ordersBody .c-prod{font-size:11px;line-height:1.1}
-  #ordersBody .c-due{font-size:10px}
-}
-/* === Мобильная карточка заказа: высота в 2 раза меньше (сброс десктопного td{height:56px}) === */
-@media (max-width:820px){
-  .card.flush #ordersBody tr.orow{gap:0 6px!important;padding:3px 7px!important;margin:0 0 4px!important;border-radius:8px!important;align-items:center!important}
-  .card.flush #ordersBody tr.orow>td{height:auto!important;min-height:0!important;padding:0!important;font-size:11px!important;line-height:1.1!important}
-  .card.flush #ordersBody tr.orow>td.c-prod{font-size:11px!important}
-  .card.flush #ordersBody tr.orow>td.c-sum{font-size:12px!important}
-  .card.flush #ordersBody tr.orow>td.c-due{font-size:10px!important}
-  .card.flush #ordersBody tr.orow .pill{font-size:10px!important;padding:1px 6px!important;line-height:1.2!important}
-  .card.flush #ordersBody tr.orow .c-stage select{min-height:20px!important;height:20px!important;padding:0 16px 0 6px!important;font-size:10px!important;max-width:96px!important}
-  .card.flush #ordersBody tr.orow .c-del .x{min-height:18px!important;width:18px!important;height:18px!important;font-size:11px!important;padding:0!important}
-}
 /* === Кнопка копирования в окне заказа === */
 .copy-field .copy-row{position:relative;display:flex;align-items:center}
 .copy-field .copy-row input{flex:1;min-width:0;padding-right:40px}
@@ -480,12 +439,6 @@ a,button,input,select,textarea,[onclick]{touch-action:manipulation}
   .card input[type=datetime-local],.card input[type=date],.card input[type=text],.card select,.card textarea{max-width:100%;min-width:0;box-sizing:border-box}
   .card .form > *{min-width:0}
   #main .card:has(#tBody), #main .card:has(table.m-tasks){overflow:hidden}
-}
-/* === Мобильная карточка заказа: скрытие лишних полей (специфичность выше правила td{display:flex}) === */
-@media (max-width:820px){
-  .card.flush #ordersBody tr.orow>td.c-qty,
-  .card.flush #ordersBody tr.orow>td.c-buyer,
-  .card.flush #ordersBody tr.orow>td.c-mgr{display:none!important}
 }
 /* === Сверка с эталоном (задача #64, доработка 3) === */
 /* вход: мягкая карточка по эталону, без старой тёмной тени */
@@ -735,6 +688,10 @@ h2,.crumb,.card h3,.stat .lbl{overflow-wrap:anywhere}
 }
 
 </style>
+<link rel="stylesheet" href="order-workspace.css?v=1">
+<link rel="stylesheet" href="order-board.css?v=1">
+<link rel="stylesheet" href="order-drawer.css?v=1">
+<link rel="stylesheet" href="order-editor.css?v=1">
 </head>
 <body>
 <div class="mscrim" onclick="closeMenu()"></div>
@@ -751,17 +708,22 @@ h2,.crumb,.card h3,.stat .lbl{overflow-wrap:anywhere}
 </div>
 
 <div id="app" class="shell" hidden>
-  <aside class="side">
+  <aside id="appSidebar" class="side" aria-label="Меню CRM">
     <a href="#home" class="brand-link brand" aria-label="Оливка — на главную"><img class="logo-img" src="logo-mark.png" alt="Оливка" height="36"><div><b>Оливка</b><small>CRM</small></div></a>
-    <nav id="nav"></nav>
+    <button class="side-close ghost" id="closeSidebar" type="button" onclick="closeMenu()" aria-label="Закрыть меню">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+    </button>
+    <nav id="nav" aria-label="Разделы CRM"></nav>
     <div class="side-foot">
       <span class="avatar" id="avatar">?</span>
       <div class="who-box"><div id="who"></div><small id="whoRole"></small></div>
     </div>
+    <button class="sidebar-signout ghost" type="button" onclick="signOut()">Выйти</button>
   </aside>
-  <div class="content">
+  <div class="content" id="appContent">
     <header class="topbar">
-    <button type="button" class="mbtn" aria-label="Меню" onclick="toggleMenu()"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+      <button type="button" class="mbtn" id="menuBtn" aria-label="Меню" aria-expanded="false" aria-controls="appSidebar" onclick="toggleMenu()"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+      <a href="#orders" class="phone-brand" aria-label="Оливка — заказы"><img src="logo-mark.png" alt="" width="32" height="32"></a>
       <div class="crumb" id="crumb"></div>
       <div class="top-r">
         <div class="bell-wrap">
@@ -771,14 +733,15 @@ h2,.crumb,.card h3,.stat .lbl{overflow-wrap:anywhere}
           </button>
           <div class="notes" id="notesPanel" hidden></div>
         </div>
-        <button class="ghost" onclick="signOut()">Выйти</button>
+        <button class="ghost top-signout" type="button" onclick="signOut()">Выйти</button>
       </div>
     </header>
-    <main id="main"></main>
+    <main id="main" tabindex="-1"></main>
   </div>
+  <nav class="phone-nav" id="mobileNav" aria-label="Быстрый доступ"></nav>
 </div>
 
 <script src="config.js?v=7873355092"></script>
-<script src="app.js?v=20261205-design-rate-field"></script>
+<script src="app.js?v=orders-workspace-1"></script>
 </body>
 </html>
