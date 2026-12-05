@@ -400,24 +400,34 @@ async function readAll() {
 
 // ---------- расчёт заказа ----------
 // Себестоимость = (себестоимость + доставка) × кол-во + доп. статьи.
-// Реклама = % от суммы заказа. Плата менеджера = ₽ за шт. или % от суммы.
-function calcOrder(p, qty, price, costs, designTotal = 0) {
-  const amount = qty * price + designTotal;
-  if (!p) return { amount, cost: 0, ad: 0, fee: 0, profit: amount };
+// Оплата дизайна начисляется менеджеру в обоих режимах. При отдельной оплате она входит в выручку.
+function calcOrder(p, order, costs) {
+  const qty = num(order.qty);
+  const amount = orderSum(order);
+  const designPay = designPayment(order);
+  if (!p) return { amount, cost: 0, ad: 0, fee: 0, designPay, profit: amount - designPay };
   const extra = (costs || []).filter(c => c.product_id === p.id)
     .reduce((s, c) => s + (c.per_unit ? num(c.amount) * qty : num(c.amount)), 0);
   const cost = qty * (num(p.unit_cost) + num(p.delivery_cost)) + extra;
   const ad = amount * num(p.ad_percent) / 100;
   const fee = p.manager_fee_type === 'percent' ? amount * num(p.manager_fee_value) / 100 : num(p.manager_fee_value) * qty;
-  return { amount, cost, ad, fee, profit: amount - cost - ad - fee };
+  return { amount, cost, ad, fee, designPay, profit: amount - cost - ad - fee - designPay };
 }
 function orderEconomics(o, products, costs) {
-  return calcOrder(products.find(x => x.id === o.product_id), num(o.qty), num(o.price_per_unit), costs, designSum(o));
+  return calcOrder(products.find(x => x.id === o.product_id), o, costs);
 }
 const stageName = k => SL[k] || k;
 const orderNo = o => (o.order_no != null ? '№ ' + o.order_no : '№ —');
-const designSum = o => o.design_included ? 0 : num(o.design_qty) * num(o.design_price_per_unit);
-const orderSum = o => num(o.qty) * num(o.price_per_unit) + designSum(o);
+const designPayment = o => num(o.design_qty) * num(o.design_price_per_unit);
+const designCharge = o => o.design_included ? 0 : designPayment(o);
+const orderSum = o => num(o.qty) * num(o.price_per_unit) + designCharge(o);
+function orderCostsHtml(eco) {
+  return `<div class="kv"><span>Себестоимость и доставка</span><b>− ${money(eco.cost)}</b></div>
+    <div class="kv"><span>Реклама</span><b>− ${money(eco.ad)}</b></div>
+    <div class="kv"><span>Менеджеру за заказ</span><b>− ${money(eco.fee)}</b></div>
+    <div class="kv"><span>Менеджеру за дизайн</span><b>− ${money(eco.designPay)}</b></div>
+    <div class="kv total"><span>Прибыль по заказу</span><b style="color:${eco.profit < 0 ? 'var(--bad)' : 'var(--good)'}">${money(eco.profit)}</b></div>`;
+}
 const newOrderLink = `<a class="order-action" href="#calc">${lineIcon(ICON.plus)}<span>Новый заказ</span></a>`;
 const stageBadge = stage => `<span class="pill stage-pill" style="--stage-color:${SC[stage] || 'var(--muted)'}">${esc(stageName(stage))}</span>`;
 const dateForOrder = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'short' });
@@ -470,8 +480,11 @@ async function home() {
   const monthOrders = active.filter(o => (o.created_at || '').slice(0, 7) === month);
   const m = monthOrders.reduce((s, o) => {
     const e = orderEconomics(o, products, costs);
-    return { amount: s.amount + e.amount, profit: s.profit + e.profit, ad: s.ad + e.ad, fee: s.fee + e.fee, cost: s.cost + e.cost };
-  }, { amount: 0, profit: 0, ad: 0, fee: 0, cost: 0 });
+    return {
+      amount: s.amount + e.amount, profit: s.profit + e.profit, ad: s.ad + e.ad,
+      fee: s.fee + e.fee + e.designPay, designPay: s.designPay + e.designPay, cost: s.cost + e.cost
+    };
+  }, { amount: 0, profit: 0, ad: 0, fee: 0, designPay: 0, cost: 0 });
   const monthFin = fin.filter(f => (f.date || '').slice(0, 7) === month);
   const extraIncome = monthFin.filter(f => f.kind === 'income').reduce((s, f) => s + num(f.amount), 0);
   const extraExpense = monthFin.filter(f => f.kind === 'expense').reduce((s, f) => s + num(f.amount), 0);
@@ -489,7 +502,7 @@ async function home() {
       ${stat('Выручка по заказам', money(m.amount), 'brand', '', 'reports')}
       ${stat('Себестоимость и доставка', money(m.cost), 'warn')}
       ${stat('Реклама', money(m.ad), 'warn')}
-      ${stat('Зарплата менеджера по заказам', money(m.fee), 'warn')}
+      ${stat('Начислено менеджерам по заказам', money(m.fee), 'warn', 'В том числе за дизайн ' + money(m.designPay))}
       ${stat('Прибыль по заказам', money(m.profit), 'good')}
       ${stat('Обязательные платежи в месяц', money(fixedTotal), 'bad', '', 'finance')}
       ${stat('Доп. доходы', money(extraIncome), 'good')}
@@ -780,7 +793,7 @@ async function openOrder(id, opener) {
     const [products, costs, tariff] = await Promise.all([
       isOwner && productFilter ? q('products', 'select=*&' + productFilter) : [],
       isOwner && productFilter ? q('product_costs', 'select=*&product_' + productFilter) : [],
-      !isOwner && productFilter && order.design_price_per_unit == null && order.design_included !== true
+      !isOwner && productFilter && order.design_price_per_unit == null
         ? q('product_list', 'select=design_price,design_included&' + productFilter)
         : []
     ]);
@@ -793,8 +806,7 @@ async function openOrder(id, opener) {
 function renderOrderDrawer(o, isOwner, products, costs, tariff, opener) {
   const product = isOwner ? products[0] : tariff;
   const designIncluded = o.design_included ?? (o.design_price_per_unit == null && product?.design_included === true);
-  const designRate = designIncluded ? 0 : o.design_price_per_unit ?? product?.design_price;
-  const eco = isOwner ? orderEconomics(o, products, costs) : null;
+  const designRate = o.design_price_per_unit ?? product?.design_price;
   const { previous, next } = getOrderNeighbors(o.id);
   const neighborButton = (id, order, label, icon) =>
     `<button id="${id}" type="button" class="ghost order-drawer-icon" ${order ? '' : 'disabled'}
@@ -851,7 +863,7 @@ function renderOrderDrawer(o, isOwner, products, costs, tariff, opener) {
               <label class="design-toggle"><input id="mDesign" type="checkbox" ${num(o.design_qty) ? 'checked' : ''}> Добавить дизайн</label>
               <div id="mDesignFields" class="order-drawer-grid design-fields" hidden>
                 ${designCountField('mDesignQty', o.design_qty)}
-                ${isOwner && !designIncluded ? `<label>Цена за дизайн, ₽<input id="mDesignPrice" type="number" value="${esc(designRate ?? '')}" min="0" step="0.01" inputmode="decimal" placeholder="Цена не задана"></label>` : ''}
+                ${isOwner ? `<label>Тариф за один дизайн, ₽<input id="mDesignPrice" type="number" value="${esc(designRate ?? '')}" min="0" step="0.01" inputmode="decimal" placeholder="Тариф не задан"></label>` : ''}
                 ${isOwner && designIncluded ? '<p class="muted">Дизайн включён в цену товара.</p>' : ''}
               </div>
             </div>
@@ -861,14 +873,9 @@ function renderOrderDrawer(o, isOwner, products, costs, tariff, opener) {
           <h3 id="orderNotesHeading"><label for="mNote">Внутренний комментарий</label></h3>
           <textarea id="mNote" rows="3">${esc(o.note || '')}</textarea>
         </section>
-        ${eco ? `<section class="order-drawer-section" aria-labelledby="orderEconomicsHeading">
+        ${isOwner ? `<section class="order-drawer-section" aria-labelledby="orderEconomicsHeading">
           <h3 id="orderEconomicsHeading">Экономика заказа</h3>
-          <div id="mOrderEconomics" class="order-drawer-economics">
-            <div class="kv"><span>Себестоимость и доставка</span><b>− ${money(eco.cost)}</b></div>
-            <div class="kv"><span>Реклама</span><b>− ${money(eco.ad)}</b></div>
-            <div class="kv"><span>Плата менеджера</span><b>− ${money(eco.fee)}</b></div>
-            <div class="kv total"><span>Прибыль по заказу</span><b style="color:${eco.profit < 0 ? 'var(--bad)' : 'var(--good)'}">${money(eco.profit)}</b></div>
-          </div>
+          <div id="mOrderEconomics" class="order-drawer-economics"></div>
         </section>` : ''}
       </div>
       <footer class="order-drawer-footer">
@@ -909,17 +916,13 @@ function renderOrderDrawer(o, isOwner, products, costs, tariff, opener) {
     const designQty = toggle.checked ? designQtyField.valueAsNumber : 0;
     const rate = priceField ? priceField.valueAsNumber : designRate;
     const updated = { ...o, qty: qtyField.valueAsNumber, design_qty: designQty, design_price_per_unit: rate, design_included: designIncluded };
-    const valid = qtyField.validity.valid && designQtyField.validity.valid &&
-      (!toggle.checked || (rate != null && !Number.isNaN(rate) && (!priceField || priceField.validity.valid)));
-    $('mOrderTotal').textContent = valid ? money(orderSum(updated)) : '—';
-    if (eco && valid) {
-      const current = orderEconomics(updated, products, costs);
-      const [cost, ad, fee, profit] = $('mOrderEconomics').querySelectorAll('b');
-      cost.textContent = '− ' + money(current.cost);
-      ad.textContent = '− ' + money(current.ad);
-      fee.textContent = '− ' + money(current.fee);
-      profit.textContent = money(current.profit);
-      profit.style.color = current.profit < 0 ? 'var(--bad)' : 'var(--good)';
+    const quantitiesValid = qtyField.validity.valid && designQtyField.validity.valid;
+    const rateValid = !toggle.checked || (rate != null && !Number.isNaN(rate) && (!priceField || priceField.validity.valid));
+    $('mOrderTotal').textContent = quantitiesValid && (rateValid || designIncluded) ? money(orderSum(updated)) : '—';
+    if (isOwner) {
+      $('mOrderEconomics').innerHTML = quantitiesValid && rateValid
+        ? orderCostsHtml(calcOrder(product, updated, costs))
+        : '<p class="muted">Укажите количество и тариф, чтобы рассчитать оплату дизайна и прибыль.</p>';
     }
   };
 
@@ -980,7 +983,7 @@ async function saveOrderCard(id, catalogDesignRate) {
   const designPrice = $('mDesignPrice');
   const designRate = designPrice ? designPrice.valueAsNumber : catalogDesignRate;
   if (design && (designRate == null || Number.isNaN(designRate))) {
-    showOrderDrawerError('Владелец должен указать цену за дизайн в карточке товара или заказа.');
+    showOrderDrawerError('Владелец должен указать тариф за дизайн в карточке товара или заказа.');
     return;
   }
   const row = {
@@ -1234,26 +1237,24 @@ async function calc() {
     const designs = fields.design.checked ? designQty.valueAsNumber || 0 : 0;
     const price = product?.sale_price;
     const designIncluded = product?.design_included === true;
-    const designRate = designIncluded ? 0 : product?.design_price;
-    const missingPrice = product && (price == null || (fields.design.checked && designRate == null));
+    const designRate = product?.design_price;
+    const missingDesignRate = fields.design.checked && designRate == null;
+    const missingPrice = product && (price == null || missingDesignRate);
     const details = productDetails.find(p => p.id === product?.id);
-    const designTotal = num(designRate) * designs;
-    const result = calcOrder(details, qty, num(price), costs, designTotal);
+    const draft = { qty, price_per_unit: price, design_qty: designs, design_price_per_unit: designRate, design_included: designIncluded };
     const priceMessage = price == null
       ? 'Владелец должен указать цену за штуку в карточке товара.'
-      : 'Владелец должен указать цену за дизайн в карточке товара.';
+      : 'Владелец должен указать тариф за дизайн в карточке товара.';
 
-    const total = product && !missingPrice ? money(result.amount) : '—';
+    const clientTotalAvailable = price != null && (!missingDesignRate || designIncluded);
+    const total = clientTotalAvailable ? money(orderSum(draft)) : '—';
     if (totals.textContent !== total) totals.textContent = total;
     fields.product.setCustomValidity(missingPrice ? priceMessage : product ? '' : 'Выберите товар.');
     updateError(fields.product, attemptedSubmit || Boolean(missingPrice));
     if (summary) summary.innerHTML = product ? `
       <div class="kv"><span>Товар × ${qty}</span><b>${price == null ? '—' : money(price) + ' / шт.'}</b></div>
-      ${fields.design.checked ? `<div class="kv"><span>Дизайн × ${designs}</span><b>${designIncluded ? 'Включён в цену' : designRate == null ? '—' : money(designRate) + ' / шт.'}</b></div>` : ''}
-      ${details && !missingPrice ? `<div class="kv"><span>Себестоимость и доставка</span><b>${money(result.cost)}</b></div>
-      <div class="kv"><span>Реклама</span><b>${money(result.ad)}</b></div>
-      <div class="kv"><span>Плата менеджера</span><b>${money(result.fee)}</b></div>
-      <div class="kv"><span>Прибыль по заказу</span><b>${money(result.profit)}</b></div>` : ''}`
+      ${fields.design.checked ? `<div class="kv"><span>Дизайн для клиента × ${designs}</span><b>${designIncluded ? 'Включён в цену' : designRate == null ? '—' : money(designCharge(draft))}</b></div>` : ''}
+      ${missingPrice ? '' : orderCostsHtml(calcOrder(details, draft, costs))}`
       : '<p class="muted">Выберите товар, чтобы увидеть расчёт.</p>';
   };
 
@@ -1690,7 +1691,7 @@ function readProductFields(id) {
 }
 function productCard(p, costs) {
   const list = costs.filter(c => c.product_id === p.id);
-  const one = calcOrder(p, 1, 0, costs).cost;
+  const one = calcOrder(p, { qty: 1 }, costs).cost;
   return `<div class="card"><div class="ch"><h3>${esc(p.name || 'Без названия')}</h3><span class="muted">Себестоимость при заказе из 1 шт.: <b>${money(one)}</b></span></div>
     ${productFields(p.id, p)}
     <div class="row-end"><button class="danger sm" onclick="removeRow('products','${p.id}')">${lineIcon(ICON.erase)}<span>Удалить товар</span></button><button onclick="saveProduct('${p.id}')">${lineIcon(ICON.check)}<span>Сохранить</span></button></div>
