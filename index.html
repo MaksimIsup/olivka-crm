@@ -692,6 +692,8 @@ h2,.crumb,.card h3,.stat .lbl{overflow-wrap:anywhere}
 <link rel="stylesheet" href="order-board.css?v=1">
 <link rel="stylesheet" href="order-drawer.css?v=1">
 <link rel="stylesheet" href="order-editor.css?v=1">
+<link rel="stylesheet" href="visual-system.css?v=1">
+<link rel="stylesheet" href="mobile-fit.css?v=1">
 </head>
 <body>
 <div class="mscrim" onclick="closeMenu()"></div>
@@ -701,7 +703,7 @@ h2,.crumb,.card h3,.stat .lbl{overflow-wrap:anywhere}
     <form class="stack" onsubmit="signIn(event)">
       <label>Почта<input id="email" type="email" required autocomplete="username"></label>
       <label>Пароль<input id="password" type="password" required autocomplete="current-password"></label>
-      <button class="block">Войти</button>
+      <button class="block"><svg class="ui-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M13.5 5H17c1.1 0 2 .9 2 2v10c0 1.1-.9 2-2 2h-3.5 M5 12h9m0 0-3.75-3.75M14 12l-3.75 3.75"/></svg><span>Войти</span></button>
       <div id="loginErr" class="err"></div>
     </form>
   </div>
@@ -711,29 +713,29 @@ h2,.crumb,.card h3,.stat .lbl{overflow-wrap:anywhere}
   <aside id="appSidebar" class="side" aria-label="Меню CRM">
     <a href="#home" class="brand-link brand" aria-label="Оливка — на главную"><img class="logo-img" src="logo-mark.png" alt="Оливка" height="36"><div><b>Оливка</b><small>CRM</small></div></a>
     <button class="side-close ghost" id="closeSidebar" type="button" onclick="closeMenu()" aria-label="Закрыть меню">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      <svg class="ui-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M6.5 6.5l11 11m0-11-11 11"/></svg>
     </button>
     <nav id="nav" aria-label="Разделы CRM"></nav>
     <div class="side-foot">
       <span class="avatar" id="avatar">?</span>
       <div class="who-box"><div id="who"></div><small id="whoRole"></small></div>
     </div>
-    <button class="sidebar-signout ghost" type="button" onclick="signOut()">Выйти</button>
+    <button class="sidebar-signout ghost" type="button" onclick="signOut()"><svg class="ui-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M10 19H6.75A1.75 1.75 0 0 1 5 17.25V6.75C5 5.78 5.78 5 6.75 5H10 M10 12h9m0 0-3.75-3.75M19 12l-3.75 3.75"/></svg><span>Выйти</span></button>
   </aside>
   <div class="content" id="appContent">
     <header class="topbar">
-      <button type="button" class="mbtn" id="menuBtn" aria-label="Меню" aria-expanded="false" aria-controls="appSidebar" onclick="toggleMenu()"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+      <button type="button" class="mbtn" id="menuBtn" aria-label="Меню" aria-expanded="false" aria-controls="appSidebar" onclick="toggleMenu()"><svg class="ui-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M5 7h14M5 12h10M5 17h14"/></svg></button>
       <a href="#orders" class="phone-brand" aria-label="Оливка — заказы"><img src="logo-mark.png" alt="" width="32" height="32"></a>
       <div class="crumb" id="crumb"></div>
       <div class="top-r">
         <div class="bell-wrap">
           <button class="bell" id="bellBtn" onclick="toggleNotes()" aria-label="Уведомления">
-            <svg viewBox="0 0 24 24"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg>
+            <svg class="ui-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M6.5 9.75a5.5 5.5 0 0 1 11 0c0 2.75 1.15 4.2 2 5.25.6.73.1 1.6-.7 1.6H5.2c-.8 0-1.3-.87-.7-1.6.85-1.05 2-2.5 2-5.25ZM10 19.5a2.25 2.25 0 0 0 4 0"/></svg>
             <span class="badge-n" id="bellCount" hidden></span>
           </button>
           <div class="notes" id="notesPanel" hidden></div>
         </div>
-        <button class="ghost top-signout" type="button" onclick="signOut()">Выйти</button>
+        <button class="ghost top-signout" type="button" onclick="signOut()"><svg class="ui-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M10 19H6.75A1.75 1.75 0 0 1 5 17.25V6.75C5 5.78 5.78 5 6.75 5H10 M10 12h9m0 0-3.75-3.75M19 12l-3.75 3.75"/></svg><span>Выйти</span></button>
       </div>
     </header>
     <main id="main" tabindex="-1"></main>

@@ -3,31 +3,46 @@ const C = window.CRM_CONFIG;
 const KEY = C.supabaseKey, SB = C.supabaseUrl;
 const SESSION_KEY = 'olivkaCrm2Session';
 const STAGES = [
-  ['new', 'Новый заказ', '#3f7fb0'],
-  ['layout', 'Подготовка макета', '#c59a2c'],
-  ['print', 'Печать', '#7a5bb5'],
-  ['fill', 'Заливка', '#c2578a'],
-  ['ship', 'Отправка', '#1f8a4c']
+  ['new', 'Новый заказ', '#577d9c'],
+  ['layout', 'Подготовка макета', '#a3752e'],
+  ['print', 'Печать', '#795ba6'],
+  ['fill', 'Заливка', '#a95478'],
+  ['ship', 'Отправка', '#4e8156']
 ];
-const ALL_STAGES = [...STAGES, ['cancelled', 'Отменён', '#9a9d90']];
+const ALL_STAGES = [...STAGES, ['cancelled', 'Отменён', '#777f71']];
 const SC = Object.fromEntries(ALL_STAGES.map(s => [s[0], s[2]]));
 const SL = Object.fromEntries(ALL_STAGES.map(s => [s[0], s[1]]));
 const DONE = 'ship';
 const SEG = ['B2C', 'B2B'];
 
 const ICON = {
-  funnel: 'M3 4h18l-7 9v6l-4 2v-8z',
-  calc: 'M5 3h14v18H5z M9 7h6 M9 11h2 M13 11h2 M9 15h2 M13 15h2',
-  orders: 'M9 4h6a2 2 0 0 1 2 2v14H7V6a2 2 0 0 1 2-2z M9 9h6 M9 13h6',
-  clients: 'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2 M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z',
-  tasks: 'M9 11l3 3 8-8 M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h9',
-  home: 'M3 11l9-8 9 8v10a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z',
-  finance: 'M12 1v22 M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6',
-  products: 'M21 16V8l-9-5-9 5v8l9 5 9-5z M3.3 7L12 12l8.7-5 M12 22V12',
-  reports: 'M3 3v18h18 M7 14l4-4 3 3 5-6',
-  io: 'M12 3v12 M7 8l5-5 5 5 M5 21h14',
-  docs: 'M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z M14 3v6h6 M8 13h8 M8 17h5',
-  settings: 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z M12 2v3 M12 19v3 M2 12h3 M19 12h3'
+  funnel: 'M4.5 5.5h15v3.25h-15z M7 11h10v3.25H7z M9.5 16.5h5v3.25h-5z',
+  calc: 'M14 4.5H6.75A1.75 1.75 0 0 0 5 6.25v11.5c0 .97.78 1.75 1.75 1.75h10.5c.97 0 1.75-.78 1.75-1.75V9.5L14 4.5Zm0 0v5h5 M12 11.5v5 M9.5 14h5',
+  orders: 'M5 8.5v8.25A2.25 2.25 0 0 0 7.25 19h9.5A2.25 2.25 0 0 0 19 16.75V8.5m-14 0L7 5h10l2 3.5m-14 0h14 M10 13.25h4',
+  clients: 'M6.5 4.5h11.25c.97 0 1.75.78 1.75 1.75v11.5c0 .97-.78 1.75-1.75 1.75H6.5A1.5 1.5 0 0 1 5 18V6a1.5 1.5 0 0 1 1.5-1.5z M3.5 8h3m-3 4h3m-3 4h3 M14.5 9.5a2 2 0 1 1-4 0 2 2 0 0 1 4 0z M9 16c.4-1.4 1.7-2.25 3.5-2.25s3.1.85 3.5 2.25',
+  tasks: 'M19 11v6.2c0 .99-.81 1.8-1.8 1.8H6.8c-1 0-1.8-.81-1.8-1.8V6.8c0-1 .8-1.8 1.8-1.8H14 M9 11.6l2.5 2.4L19.5 6',
+  home: 'M10.5 4.5H5.75c-.7 0-1.25.56-1.25 1.25v4.75h6v-6Zm3 0h4.75c.7 0 1.25.56 1.25 1.25v4.75h-6v-6Zm-3 15H5.75c-.7 0-1.25-.56-1.25-1.25V13.5h6v6Zm3 0h4.75c.7 0 1.25-.56 1.25-1.25V13.5h-6v6Z',
+  finance: 'M18 9V7a1.5 1.5 0 0 0-1.85-1.46l-10 2.4A2 2 0 0 0 4.6 9.9v6.35c0 1 .8 1.8 1.8 1.8h11.8c1 0 1.8-.8 1.8-1.8V10.8c0-1-.8-1.8-1.8-1.8H5.1 M20 12.2h-4.2a1.4 1.4 0 0 0 0 2.8H20 M16 13.6h.01',
+  products: 'M4.5 8 12 4.25 19.5 8v8L12 19.75 4.5 16V8Zm0 0L12 11.75 19.5 8M12 12v7.5M8.25 6.1l7.5 3.75v2.55',
+  reports: 'M5 5v12.25C5 18.2 5.8 19 6.75 19H19 M9 15v-3m4 3V9m4 6V7',
+  io: 'M7 16V6.5m0 0L4.5 9m2.5-2.5L9.5 9 M17 8v9.5m0 0L14.5 15m2.5 2.5L19.5 15 M5 20h14',
+  docs: 'M4.5 8V6.75C4.5 5.78 5.28 5 6.25 5h4L12 7h5.75c.97 0 1.75.78 1.75 1.75v8.5c0 .97-.78 1.75-1.75 1.75H6.25c-.97 0-1.75-.78-1.75-1.75V8Zm0 2.25h15 M8.75 14.5h6.5',
+  settings: 'M5 7h5m4 0h5M5 12h9m4 0h1M5 17h2m4 0h8 M14 7a2 2 0 1 1-4 0 2 2 0 0 1 4 0zm4 5a2 2 0 1 1-4 0 2 2 0 0 1 4 0zm-7 5a2 2 0 1 1-4 0 2 2 0 0 1 4 0z',
+  plus: 'M12 5.5v13m-6.5-6.5h13',
+  more: 'M6 12h.01m5.99 0h.01m5.99 0h.01',
+  search: 'M15.9 15.9l4.1 4.1m-2.8-8.8a6 6 0 1 1-12 0 6 6 0 0 1 12 0z',
+  close: 'M6.5 6.5l11 11m0-11-11 11',
+  check: 'm5.5 12 4.2 4.2 8.8-8.7',
+  back: 'M18.5 12h-13m0 0 5.5-5.5M5.5 12l5.5 5.5',
+  forward: 'M5.5 12h13m0 0-5.5-5.5m5.5 5.5L13 17.5',
+  previous: 'M14.75 6.5 9.25 12l5.5 5.5',
+  next: 'M9.25 6.5 14.75 12l-5.5 5.5',
+  copy: 'M15 16.5v1.75c0 .97-.78 1.75-1.75 1.75h-7.5C4.78 20 4 19.22 4 18.25v-7.5C4 9.78 4.78 9 5.75 9H7.5 M9 5.75C9 4.78 9.78 4 10.75 4h7.5c.97 0 1.75.78 1.75 1.75v7.5c0 .97-.78 1.75-1.75 1.75h-7.5C9.78 15 9 14.22 9 13.25v-7.5Z',
+  erase: 'M4.5 7.5h15M9 7.5V6c0-.83.67-1.5 1.5-1.5h3c.83 0 1.5.67 1.5 1.5v1.5M7 7.5l.65 10.4c.06.9.8 1.6 1.7 1.6h5.3c.9 0 1.64-.7 1.7-1.6L17 7.5M10.3 11v5m3.4-5v5',
+  external: 'M13.5 5.5h5v5m0-5-7 7m6 1.5v3A1.5 1.5 0 0 1 16 18.5H7A1.5 1.5 0 0 1 5.5 17V8A1.5 1.5 0 0 1 7 6.5h3',
+  upload: 'M12 14V4.5m0 0-3.5 3.5M12 4.5 15.5 8M5.5 13.5V17c0 1.1.9 2 2 2h9c1.1 0 2-.9 2-2v-3.5',
+  download: 'M12 4.5V14m0 0-3.5-3.5M12 14l3.5-3.5M5.5 13.5V17c0 1.1.9 2 2 2h9c1.1 0 2-.9 2-2v-3.5',
+  refresh: 'M18.2 9a6.7 6.7 0 0 0-11.45-2L5 9m0 0V5m0 4h4m-3.2 6a6.7 6.7 0 0 0 11.45 2L19 15m0 0v4m0-4h-4'
 };
 const GROUPS = [
   ['Продажи', [['funnel', 'Воронка', 'both'], ['calc', 'Новый заказ', 'both'], ['orders', 'Заказы', 'both'], ['clients', 'Контакты', 'both'], ['tasks', 'Задачи', 'both'], ['docs', 'Документы', 'both']]],
@@ -55,7 +70,7 @@ const nowIso = () => new Date().toISOString();
 const fmtDT = iso => iso ? new Date(iso).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—';
 const initials = name => (name || '?').trim().split(/\s+/).slice(0, 2).map(w => w[0]).join('').toUpperCase();
 const stat = (label, value, tone = '', hint = '', go = '') => go
-  ? `<div class="stat ${tone} link" role="button" tabindex="0" onclick="location.hash='${go}'" onkeydown="if(event.key==='Enter')location.hash='${go}'"><div class="lbl"><span class="dot"></span>${label}</div><b>${value}</b>${hint ? `<div class="hint">${hint}</div>` : ''}<span class="go">→</span></div>`
+  ? `<div class="stat ${tone} link" role="button" tabindex="0" onclick="location.hash='${go}'" onkeydown="if(event.key==='Enter')location.hash='${go}'"><div class="lbl"><span class="dot"></span>${label}</div><b>${value}</b>${hint ? `<div class="hint">${hint}</div>` : ''}<span class="go">${lineIcon(ICON.forward)}</span></div>`
   : `<div class="stat ${tone}"><div class="lbl"><span class="dot"></span>${label}</div><b>${value}</b>${hint ? `<div class="hint">${hint}</div>` : ''}</div>`;
 // Числовое поле: при «0» поле выделяется и заменяется вводом, ведущие нули убираются
 const nf = (id, val, extra = '') => `<input class="num" id="${id}" type="text" inputmode="decimal" autocomplete="off" value="${esc(val)}" ${extra}>`;
@@ -250,7 +265,7 @@ async function start() {
 const canSee = s => s[2] === 'both' || s[2] === me.role;
 const compactSidebar = window.matchMedia('(max-width: 1023px)');
 let menuTrigger = null;
-const lineIcon = path => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${path}"/></svg>`;
+const lineIcon = path => `<svg class="ui-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="${path}"/></svg>`;
 function buildNav() {
   $('nav').innerHTML = GROUPS.map(([g, items]) => {
     const vis = items.filter(canSee);
@@ -260,10 +275,10 @@ function buildNav() {
   }).join('');
   $('mobileNav').innerHTML = [
     ['orders', 'Заказы', ICON.orders],
-    ['calc', 'Новый', 'M12 5v14M5 12h14'],
+    ['calc', 'Новый', ICON.plus],
     ['tasks', 'Задачи', ICON.tasks]
   ].map(([key, label, icon]) => `<a href="#${key}" data-r="${key}">${lineIcon(icon)}<span>${label}</span></a>`).join('') +
-    `<button id="mobileMore" type="button" aria-controls="appSidebar" aria-expanded="false" onclick="toggleMenu()">${lineIcon('M4 12h.01M12 12h.01M20 12h.01')}<span>Ещё</span></button>`;
+    `<button id="mobileMore" type="button" aria-controls="appSidebar" aria-expanded="false" onclick="toggleMenu()">${lineIcon(ICON.more)}<span>Ещё</span></button>`;
   syncMenu(false);
 }
 function syncMenu(open) {
@@ -322,7 +337,7 @@ function go(r) {
     main.focus({ preventScroll: true });
   }
   Promise.resolve().then(fn).then(markCards).catch(err => {
-    if (route === r) main.innerHTML = `<div class="card"><p class="err" role="alert">${esc(err.message)}</p><button class="ghost" onclick="rerender()">Повторить</button></div>`;
+    if (route === r) main.innerHTML = `<div class="card"><p class="err" role="alert">${esc(err.message)}</p><button class="ghost" onclick="rerender()">${lineIcon(ICON.refresh)}<span>Повторить</span></button></div>`;
   });
 }
 function rerender() { go(route); }
@@ -413,7 +428,8 @@ function orderCostsHtml(eco) {
     <div class="kv"><span>Менеджеру за дизайн</span><b>− ${money(eco.designPay)}</b></div>
     <div class="kv total"><span>Прибыль по заказу</span><b style="color:${eco.profit < 0 ? 'var(--bad)' : 'var(--good)'}">${money(eco.profit)}</b></div>`;
 }
-const newOrderLink = `<a class="order-action" href="#calc">${lineIcon('M12 5v14M5 12h14')}<span>Новый заказ</span></a>`;
+const newOrderLink = `<a class="order-action" href="#calc">${lineIcon(ICON.plus)}<span>Новый заказ</span></a>`;
+const stageBadge = stage => `<span class="pill stage-pill" style="--stage-color:${SC[stage] || 'var(--muted)'}">${esc(stageName(stage))}</span>`;
 const dateForOrder = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'short' });
 const pluralRu = new Intl.PluralRules('ru-RU');
 const dayMs = 86400000;
@@ -505,7 +521,7 @@ async function home() {
       <div class="card"><div class="ch"><h3>Ближайшие сроки</h3></div>
         <div class="tbl-wrap"><table>${upcoming.map(o => `<tr>
           <td class="${o.due_date < today() ? 'overdue' : ''}">${esc(o.due_date)}</td><td><span class="pill brand">${orderNo(o)}</span></td>
-          <td>${esc(o.product_name)}</td><td class="muted">${esc(o.buyer_name)}</td><td><span class="pill">${stageName(o.stage)}</span></td></tr>`).join('') || '<tr><td class="muted">Открытых заказов с датой нет</td></tr>'}</table></div>
+          <td>${esc(o.product_name)}</td><td class="muted">${esc(o.buyer_name)}</td><td>${stageBadge(o.stage)}</td></tr>`).join('') || '<tr><td class="muted">Открытых заказов с датой нет</td></tr>'}</table></div>
       </div>
     </div>`;
 }
@@ -529,7 +545,7 @@ async function funnel() {
   $('main').innerHTML = `<div class="ph"><div><h2>Воронка продаж</h2><p>Заказы по этапам производства</p></div>${newOrderLink}</div>
     <div class="board-tools">
       <label class="board-search" for="fSearch">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.3"/><path d="m15.4 15.4 4.1 4.1"/></svg>
+        ${lineIcon(ICON.search)}
         <input id="fSearch" type="search" aria-label="Поиск заказов" placeholder="Номер, товар или покупатель" value="${esc(funnelQ)}">
       </label>
       <div class="seg" role="group" aria-label="Заказы по ответственному">
@@ -804,10 +820,10 @@ function renderOrderDrawer(o, isOwner, products, costs, tariff, opener) {
           <div class="order-drawer-number">Заказ ${esc(orderNo(o))}</div>
           <div class="order-drawer-controls">
             ${previous || next ? `<div class="order-drawer-neighbors" role="group" aria-label="Соседние заказы">
-              ${neighborButton('mPreviousOrder', previous, 'Предыдущий заказ', '‹')}
-              ${neighborButton('mNextOrder', next, 'Следующий заказ', '›')}
+              ${neighborButton('mPreviousOrder', previous, 'Предыдущий заказ', lineIcon(ICON.previous))}
+              ${neighborButton('mNextOrder', next, 'Следующий заказ', lineIcon(ICON.next))}
             </div>` : ''}
-            <button type="button" id="mOrderClose" class="ghost order-drawer-icon" aria-label="Закрыть" title="Закрыть">×</button>
+            <button type="button" id="mOrderClose" class="ghost order-drawer-icon" aria-label="Закрыть" title="Закрыть">${lineIcon(ICON.close)}</button>
           </div>
         </div>
         <h2 id="orderDrawerTitle" tabindex="-1">${esc(o.product_name || 'Заказ')}</h2>
@@ -834,8 +850,8 @@ function renderOrderDrawer(o, isOwner, products, costs, tariff, opener) {
         <section class="order-drawer-section" aria-labelledby="orderCustomerHeading">
           <h3 id="orderCustomerHeading">Покупатель</h3>
           <div class="order-drawer-grid">
-            <label class="copy-field">Имя или компания<span class="copy-row"><input id="mBuyer" value="${esc(o.buyer_name || '')}"><button type="button" class="copy-btn" title="Скопировать" aria-label="Скопировать покупателя" onclick="copyField('mBuyer')">⧉</button></span></label>
-            <label class="copy-field">Ссылка на переписку<span class="copy-row"><input id="mLink" value="${esc(o.buyer_link || '')}" placeholder="t.me/…, vk.com/…" spellcheck="false" autocapitalize="off" autocorrect="off"><button type="button" class="copy-btn" title="Скопировать" aria-label="Скопировать ссылку" onclick="copyField('mLink')">⧉</button></span></label>
+            <label class="copy-field">Имя или компания<span class="copy-row"><input id="mBuyer" value="${esc(o.buyer_name || '')}"><button type="button" class="copy-btn" title="Скопировать" aria-label="Скопировать покупателя" onclick="copyField('mBuyer')">${lineIcon(ICON.copy)}</button></span></label>
+            <label class="copy-field">Ссылка на переписку<span class="copy-row"><input id="mLink" value="${esc(o.buyer_link || '')}" placeholder="t.me/…, vk.com/…" spellcheck="false" autocapitalize="off" autocorrect="off"><button type="button" class="copy-btn" title="Скопировать" aria-label="Скопировать ссылку" onclick="copyField('mLink')">${lineIcon(ICON.copy)}</button></span></label>
           </div>
         </section>
         <section class="order-drawer-section" aria-labelledby="orderDetailsHeading">
@@ -867,8 +883,8 @@ function renderOrderDrawer(o, isOwner, products, costs, tariff, opener) {
         <div class="order-drawer-footer-row">
           <div class="order-drawer-total"><span>Сумма заказа</span><strong id="mOrderTotal">${money(orderSum(o))}</strong></div>
           <div class="order-drawer-actions">
-            ${isOwner ? '<button type="button" id="mOrderDelete" class="danger">Удалить заказ</button>' : ''}
-            <button type="submit" id="mOrderSave">Сохранить</button>
+            ${isOwner ? `<button type="button" id="mOrderDelete" class="danger">${lineIcon(ICON.erase)}<span>Удалить заказ</span></button>` : ''}
+            <button type="submit" id="mOrderSave">${lineIcon(ICON.check)}<span>Сохранить</span></button>
           </div>
         </div>
       </footer>
@@ -987,7 +1003,7 @@ async function saveOrderCard(id, catalogDesignRate) {
   drawer.dataset.saving = 'true';
   content.inert = true;
   submit.disabled = true;
-  submit.textContent = 'Сохраняем…';
+  submit.querySelector('span').textContent = 'Сохраняем…';
   $('mOrderError').hidden = true;
   try {
     const rows = await upd('orders', id, row);
@@ -1003,7 +1019,7 @@ async function saveOrderCard(id, catalogDesignRate) {
     delete drawer.dataset.saving;
     content.inert = false;
     submit.disabled = false;
-    submit.textContent = 'Сохранить';
+    submit.querySelector('span').textContent = 'Сохранить';
   }
 }
 
@@ -1046,7 +1062,7 @@ function orderEditorPicker({ id, name, label, action, placeholder, options, requ
           <option value="">${placeholder}</option>${options.map(o => `<option value="${esc(o.id)}">${esc(o.label)}</option>`).join('')}
         </select>
       </label>
-      ${options.length ? `<button type="button" class="ghost editor-find" aria-label="${action}" aria-expanded="false" aria-controls="${id}SearchPanel">Найти</button>` : ''}
+      ${options.length ? `<button type="button" class="ghost editor-find" aria-label="${action}" aria-expanded="false" aria-controls="${id}SearchPanel">${lineIcon(ICON.search)}<span>Найти</span></button>` : ''}
     </div>
     ${options.length ? `<div id="${id}SearchPanel" class="editor-search" hidden>
       <label>${action}<input type="search" autocomplete="off" placeholder="Начните вводить название"></label>
@@ -1132,7 +1148,7 @@ async function calc() {
   });
 
   $('main').innerHTML = `<div class="editor-heading ph"><div>
-    <a class="editor-back" href="#orders"><span aria-hidden="true">←</span> К заказам</a>
+    <a class="editor-back" href="#orders">${lineIcon(ICON.back)}<span>К заказам</span></a>
     <h2>Новый заказ</h2>
   </div></div>
     <form id="newOrder" class="order-editor" novalidate>
@@ -1186,7 +1202,7 @@ async function calc() {
         <div class="editor-submitbar">
           <div class="editor-submitrow">
             <div class="order-total"><span>Итог для клиента</span><strong id="cOrderTotal" aria-live="polite">—</strong></div>
-            <button type="submit">Создать заказ</button>
+            <button type="submit">${lineIcon(ICON.plus)}<span>Создать заказ</span></button>
           </div>
           <p id="cMsg" class="editor-submit-message" role="alert" hidden></p>
         </div>
@@ -1300,7 +1316,7 @@ async function calc() {
     const product = selectedProduct();
     if (!product) return;
     submit.disabled = true;
-    submit.textContent = 'Сохраняем…';
+    submit.querySelector('span').textContent = 'Сохраняем…';
     message.hidden = true;
     try {
       const [created] = await ins('orders', {
@@ -1318,7 +1334,7 @@ async function calc() {
       message.hidden = false;
     } finally {
       submit.disabled = false;
-      submit.textContent = 'Создать заказ';
+      submit.querySelector('span').textContent = 'Создать заказ';
     }
   });
 }
@@ -1364,14 +1380,14 @@ async function orders() {
   $('main').innerHTML = `<section class="orders-page">
     <div class="ph orders-heading"><div><h2>Заказы</h2></div>${newOrderLink}</div>
     ${created ? `<div id="orderCreated" class="order-created">
-      <div class="order-created-label" role="status">${lineIcon('M5 12l5 5L19 8')}<strong>Заказ ${orderNo(created)} создан</strong></div>
-      <button type="button" class="order-link" id="openCreated">Открыть заказ</button>
-      <button type="button" class="order-icon-button" id="dismissCreated" aria-label="Скрыть сообщение">${lineIcon('M6 6l12 12M18 6L6 18')}</button>
+      <div class="order-created-label" role="status">${lineIcon(ICON.check)}<strong>Заказ ${orderNo(created)} создан</strong></div>
+      <button type="button" class="order-link" id="openCreated"><span>Открыть заказ</span>${lineIcon(ICON.forward)}</button>
+      <button type="button" class="order-icon-button" id="dismissCreated" aria-label="Скрыть сообщение">${lineIcon(ICON.close)}</button>
     </div>` : ''}
     <div class="orders-panel">
       <div class="orders-controls">
         <div class="orders-search">
-          ${lineIcon('M21 21l-4.3-4.3 M19 11a8 8 0 1 1-16 0 8 8 0 0 1 16 0')}
+          ${lineIcon(ICON.search)}
           <input type="search" id="oSearch" aria-label="Поиск заказов" placeholder="Номер, клиент или товар" value="${esc(orderQ)}" autocomplete="off">
         </div>
         <select id="oStage" aria-label="Фильтр по статусу"><option value="">Все статусы</option>${ALL_STAGES.map(([k, l]) => `<option value="${k}"${k === orderStage ? ' selected' : ''}>${l}</option>`).join('')}</select>
@@ -1427,7 +1443,7 @@ function orderRow(order, highlightId) {
   return `<tr class="order-record${order.id === highlightId ? ' order-record-new' : ''}" data-order-row="${id}">
     <td class="order-number"><button type="button" id="order-${id}" data-order-id="${id}" class="order-number-button" aria-label="Открыть заказ ${orderNo(order)}">${orderNo(order)}</button></td>
     <td class="order-person"><div class="order-person-name"><strong>${esc(order.buyer_name || 'Клиент не указан')}</strong>
-      ${order.buyer_link ? `<a href="${esc(linkHref(order.buyer_link))}" class="order-contact-link" target="_blank" rel="noopener" aria-label="Переписка с клиентом" title="Переписка с клиентом">${lineIcon('M13 5h6v6M19 5l-8 8M18 13v5H6V6h5')}</a>` : ''}
+      ${order.buyer_link ? `<a href="${esc(linkHref(order.buyer_link))}" class="order-contact-link" target="_blank" rel="noopener" aria-label="Переписка с клиентом" title="Переписка с клиентом">${lineIcon(ICON.external)}</a>` : ''}
       </div>${ownerName && ownerName !== '—' ? `<small>${esc(ownerName)}</small>` : ''}</td>
     <td class="order-item"><span>${esc(order.product_name || 'Товар не указан')}</span><small>${count} шт.${designs ? ' · Дизайн ' + designs : ''}</small></td>
     <td class="order-due${deadline.tone ? ' order-due-' + deadline.tone : ''}"><span>${esc(deadline.date)}</span>${deadline.label ? `<small>${esc(deadline.label)}</small>` : ''}</td>
@@ -1439,7 +1455,7 @@ function orderRow(order, highlightId) {
         ${ALL_STAGES.map(([key, label]) => `<option value="${key}"${order.stage === key ? ' selected' : ''}>${label}</option>`).join('')}
       </select>
     </div></td>
-    ${me.role === 'owner' ? `<td class="order-delete"><button type="button" class="order-icon-button order-delete-button" data-delete-order aria-label="Удалить заказ ${orderNo(order)}" title="Удалить заказ">${lineIcon('M6 7h12M9 7V4h6v3m2 0-1 13H8L7 7m3 4v5m4-5v5')}</button></td>` : ''}
+    ${me.role === 'owner' ? `<td class="order-delete"><button type="button" class="order-icon-button order-delete-button" data-delete-order aria-label="Удалить заказ ${orderNo(order)}" title="Удалить заказ">${lineIcon(ICON.erase)}</button></td>` : ''}
   </tr>`;
 }
 function paintOrders(highlightId) {
@@ -1484,7 +1500,7 @@ async function clients() {
         <label>Сегмент<select id="kSeg">${SEG.map(s => `<option>${s}</option>`).join('')}</select></label>
         <label>Компания<input id="kCompany" placeholder="для B2B"></label>
       </div>
-      <div class="row-end"><span id="kMsg" class="muted"></span><button onclick="saveContact()">Сохранить</button></div></div>
+      <div class="row-end"><span id="kMsg" class="muted"></span><button onclick="saveContact()">${lineIcon(ICON.check)}<span>Сохранить</span></button></div></div>
     <div class="card flush">
       <div class="toolbar">
         <input id="kSearch" placeholder="Поиск: имя, телефон, почта, ссылка" value="${esc(clientQ)}" oninput="clientQ=this.value;paintClients()" style="max-width:360px">
@@ -1507,7 +1523,7 @@ function paintClients() {
       <td>${c.phone ? `<a href="${esc(phoneHref(c.phone))}">${esc(c.phone)}</a>` : ''}</td>
       <td>${c.email ? `<a href="${esc(mailHref(c.email))}">${esc(c.email)}</a>` : ''}</td>
       <td>${c.link ? `<a href="${esc(linkHref(c.link))}" target="_blank" rel="noopener">${esc(c.link)}</a>` : ''}</td>
-      <td><button class="danger x" onclick="removeRow('contacts','${c.id}')">×</button></td></tr>`).join('')
+      <td><button type="button" class="danger x" aria-label="Удалить контакт" title="Удалить контакт" onclick="removeRow('contacts','${c.id}')">${lineIcon(ICON.erase)}</button></td></tr>`).join('')
     || '<tr><td colspan="6" class="empty">Ничего не найдено</td></tr>';
 }
 async function openContact(id) {
@@ -1515,7 +1531,7 @@ async function openContact(id) {
   if (!c) return;
   const linked = await q('orders', 'select=id,order_no,product_name,qty,price_per_unit,design_qty,design_price_per_unit,design_included,stage&contact_id=eq.' + id + '&order=order_no.desc');
   openModal(`
-    <div class="ch"><b style="font-size:17px">${esc(c.name)}</b><button class="ghost sm" onclick="closeModal()">Закрыть</button></div>
+    <div class="ch"><b style="font-size:17px">${esc(c.name)}</b><button class="ghost sm" onclick="closeModal()">${lineIcon(ICON.close)}<span>Закрыть</span></button></div>
     <div class="form">
       <label>Имя<input id="cName" value="${esc(c.name)}"></label>
       <label>Компания<input id="cCompany" value="${esc(c.companies && c.companies.name || '')}" placeholder="для B2B"></label>
@@ -1525,8 +1541,8 @@ async function openContact(id) {
       <label style="grid-column:1/-1">Ссылка<input id="cLinkM" value="${esc(c.link || '')}"></label>
     </div>
     <h3 style="margin:18px 0 8px">Заказы клиента (${linked.length})</h3>
-    <div class="tbl-wrap"><table>${linked.map(o => `<tr style="cursor:pointer" onclick="closeModal();openOrder('${o.id}')"><td><span class="pill brand">${orderNo(o)}</span></td><td>${esc(o.product_name)} × ${o.qty}</td><td><b>${money(orderSum(o))}</b></td><td><span class="pill">${stageName(o.stage)}</span></td></tr>`).join('') || '<tr><td class="muted">Заказов пока нет</td></tr>'}</table></div>
-    <div class="row-end"><button onclick="saveContactCard('${c.id}')">Сохранить</button></div>`);
+    <div class="tbl-wrap"><table>${linked.map(o => `<tr style="cursor:pointer" onclick="closeModal();openOrder('${o.id}')"><td><span class="pill brand">${orderNo(o)}</span></td><td>${esc(o.product_name)} × ${o.qty}</td><td><b>${money(orderSum(o))}</b></td><td>${stageBadge(o.stage)}</td></tr>`).join('') || '<tr><td class="muted">Заказов пока нет</td></tr>'}</table></div>
+    <div class="row-end"><button onclick="saveContactCard('${c.id}')">${lineIcon(ICON.check)}<span>Сохранить</span></button></div>`);
 }
 async function saveContactCard(id) {
   const name = $('cName').value.trim();
@@ -1564,7 +1580,7 @@ function openTask(id) {
   if (!t) return;
   const late = t.due_at && !t.done && t.due_at < nowIso();
   openModal(`
-    <div class="ch"><b style="font-size:16px">Задача</b><button class="ghost sm" onclick="closeModal()">Закрыть</button></div>
+    <div class="ch"><b style="font-size:16px">Задача</b><button class="ghost sm" onclick="closeModal()">${lineIcon(ICON.close)}<span>Закрыть</span></button></div>
     <div class="form">
       <div style="font-size:15px;font-weight:600;line-height:1.35;white-space:pre-wrap;word-break:break-word">${esc(t.title)}</div>
       <label class="row-end" style="justify-content:flex-start;gap:8px"><input type="checkbox" ${t.done ? 'checked' : ''} onchange="toggleTask('${t.id}',this.checked);closeModal()"> Выполнена</label>
@@ -1573,7 +1589,7 @@ function openTask(id) {
       </label>
       <div class="muted" style="font-size:13px">Поставил: ${esc(teamName(t.author_id))}</div>
       <div class="${late ? 'overdue' : 'muted'}" style="font-size:13px">Срок: ${t.due_at ? fmtDT(t.due_at) : '—'}</div>
-      <div class="row-end"><button class="danger" onclick="closeModal();removeRow('tasks','${t.id}')">Удалить задачу</button></div>
+      <div class="row-end"><button class="danger" onclick="closeModal();removeRow('tasks','${t.id}')">${lineIcon(ICON.erase)}<span>Удалить задачу</span></button></div>
     </div>`);
 }
 async function tasks() {
@@ -1595,7 +1611,7 @@ async function tasks() {
         <label>Срок<input id="tDue" type="datetime-local"></label>
         <label>Контакт<select id="tContact"><option value="">—</option>${contacts.map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join('')}</select></label>
       </div>
-      <div class="row-end"><span id="tMsg" class="muted"></span><button onclick="saveTask()">Поставить задачу</button></div></div>
+      <div class="row-end"><span id="tMsg" class="muted"></span><button onclick="saveTask()">${lineIcon(ICON.plus)}<span>Поставить задачу</span></button></div></div>
     <div class="card flush">
       <div class="toolbar">
         <div class="seg">
@@ -1609,12 +1625,12 @@ async function tasks() {
         <tbody>${list.map(t => {
           const late = t.due_at && !t.done && t.due_at < now;
           return `<tr class="${t.done ? 'is-done' : ''}" onclick="if(!event.target.closest('a,button,input,select'))openTask('${t.id}')" style="cursor:pointer">
-            <td><input type="checkbox" ${t.done ? 'checked' : ''} onchange="toggleTask('${t.id}',this.checked)"></td>
+            <td><input type="checkbox" aria-label="Выполнена: ${esc(t.title)}" ${t.done ? 'checked' : ''} onchange="toggleTask('${t.id}',this.checked)"></td>
             <td><span class="ttl2">${esc(t.title)}</span></td>
-            <td><select class="inline" onchange="reassign('${t.id}',this.value)">${teamCache.map(x => `<option value="${x.user_id}"${x.user_id === t.assignee_id ? ' selected' : ''}>${esc(x.full_name)}</option>`).join('')}</select></td>
+            <td><select class="inline" aria-label="Исполнитель: ${esc(t.title)}" onchange="reassign('${t.id}',this.value)">${teamCache.map(x => `<option value="${x.user_id}"${x.user_id === t.assignee_id ? ' selected' : ''}>${esc(x.full_name)}</option>`).join('')}</select></td>
             <td class="muted">${esc(teamName(t.author_id))}</td>
             <td class="${late ? 'overdue' : ''}">${t.due_at ? fmtDT(t.due_at) : '—'}</td>
-            <td><button class="danger x" onclick="removeRow('tasks','${t.id}')">×</button></td></tr>`;
+            <td><button type="button" class="danger x" aria-label="Удалить задачу" title="Удалить задачу" onclick="removeRow('tasks','${t.id}')">${lineIcon(ICON.erase)}</button></td></tr>`;
         }).join('') || '<tr><td colspan="6" class="empty">Задач в этом списке нет</td></tr>'}</tbody>
       </table></div>
     </div>`;
@@ -1678,13 +1694,13 @@ function productCard(p, costs) {
   const one = calcOrder(p, { qty: 1 }, costs).cost;
   return `<div class="card"><div class="ch"><h3>${esc(p.name || 'Без названия')}</h3><span class="muted">Себестоимость при заказе из 1 шт.: <b>${money(one)}</b></span></div>
     ${productFields(p.id, p)}
-    <div class="row-end"><button class="danger sm" onclick="removeRow('products','${p.id}')">Удалить товар</button><button onclick="saveProduct('${p.id}')">Сохранить</button></div>
+    <div class="row-end"><button class="danger sm" onclick="removeRow('products','${p.id}')">${lineIcon(ICON.erase)}<span>Удалить товар</span></button><button onclick="saveProduct('${p.id}')">${lineIcon(ICON.check)}<span>Сохранить</span></button></div>
     <h3 style="margin:20px 0 8px">Доп. статьи затрат</h3>
-    <div class="tbl-wrap"><table>${list.map(c => `<tr><td>${esc(c.name)}</td><td><b>${money(c.amount)}</b></td><td class="muted">${c.per_unit ? 'за штуку' : 'за весь заказ'}</td><td style="text-align:right"><button class="danger x" onclick="removeRow('product_costs','${c.id}')">×</button></td></tr>`).join('') || '<tr><td class="muted">Статей нет</td></tr>'}</table></div>
+    <div class="tbl-wrap"><table>${list.map(c => `<tr><td>${esc(c.name)}</td><td><b>${money(c.amount)}</b></td><td class="muted">${c.per_unit ? 'за штуку' : 'за весь заказ'}</td><td style="text-align:right"><button type="button" class="danger x" aria-label="Удалить статью затрат" title="Удалить статью затрат" onclick="removeRow('product_costs','${c.id}')">${lineIcon(ICON.erase)}</button></td></tr>`).join('') || '<tr><td class="muted">Статей нет</td></tr>'}</table></div>
     <div class="row"><label style="flex:2;min-width:160px">Статья<input id="cn_${p.id}" placeholder="дизайн, упаковка"></label>
       <label>Сумма, ₽${nf('ca_' + p.id, '0')}</label>
       <label>Тип<select id="ct_${p.id}"><option value="1">за штуку</option><option value="0">за весь заказ</option></select></label>
-      <button class="sm" onclick="saveCost('${p.id}')">Добавить</button></div>
+      <button class="sm" onclick="saveCost('${p.id}')">${lineIcon(ICON.plus)}<span>Добавить</span></button></div>
   </div>`;
 }
 async function products() {
@@ -1694,12 +1710,12 @@ async function products() {
   const fixedTotal = fixed.filter(f => f.active).reduce((s, f) => s + num(f.amount), 0);
   $('main').innerHTML = `<div class="ph"><div><h2>Товары и затраты</h2><p>Цены продажи, тарифы на дизайн и расходы по товарам</p></div></div>
     <div class="card"><div class="ch"><h3>Обязательные платежи в месяц</h3><span class="pill bad">${money(fixedTotal)} в месяц</span></div>
-      <div class="tbl-wrap"><table>${fixed.map(f => `<tr><td>${esc(f.name)}</td><td style="text-align:right">${nf('fx_' + f.id, f.amount, `onchange="saveFixed('${f.id}',this.value)" style="width:150px;display:inline-block"`)} ₽</td><td style="text-align:right"><button class="danger x" onclick="removeRow('fixed_expenses','${f.id}')">×</button></td></tr>`).join('')}</table></div>
+      <div class="tbl-wrap"><table>${fixed.map(f => `<tr><td>${esc(f.name)}</td><td style="text-align:right">${nf('fx_' + f.id, f.amount, `onchange="saveFixed('${f.id}',this.value)" style="width:150px;display:inline-block"`)} ₽</td><td style="text-align:right"><button type="button" class="danger x" aria-label="Удалить обязательный платёж" title="Удалить обязательный платёж" onclick="removeRow('fixed_expenses','${f.id}')">${lineIcon(ICON.erase)}</button></td></tr>`).join('')}</table></div>
       <div class="row"><label style="flex:2;min-width:160px">Название<input id="fxName" placeholder="например, интернет"></label>
-        <label>Сумма, ₽${nf('fxAmt', '0')}</label><button onclick="addFixed()">Добавить</button></div></div>
+        <label>Сумма, ₽${nf('fxAmt', '0')}</label><button onclick="addFixed()">${lineIcon(ICON.plus)}<span>Добавить</span></button></div></div>
     <div class="card"><div class="ch"><h3>Новый товар</h3></div>
       ${productFields('new', { name: '', unit_cost: 0, delivery_cost: 0, ad_percent: 0, manager_fee_type: 'fixed', manager_fee_value: 0 })}
-      <div class="row-end"><span id="pMsg" class="muted"></span><button onclick="saveNewProduct()">Добавить товар</button></div></div>
+      <div class="row-end"><span id="pMsg" class="muted"></span><button onclick="saveNewProduct()">${lineIcon(ICON.plus)}<span>Добавить товар</span></button></div></div>
     ${prods.map(p => productCard(p, costs)).join('') || '<p class="muted">Товаров пока нет.</p>'}`;
 }
 async function saveNewProduct() {
@@ -1741,10 +1757,10 @@ async function finance() {
         <label>Статья<input id="fCat" placeholder="аренда, зарплата, реклама"></label>
         <label>Сумма, ₽${nf('fAmt', '0')}</label>
       </div>
-      <div class="row-end"><span id="fMsg" class="muted"></span><button onclick="saveFinance()">Добавить</button></div></div>
+      <div class="row-end"><span id="fMsg" class="muted"></span><button onclick="saveFinance()">${lineIcon(ICON.plus)}<span>Добавить</span></button></div></div>
     <div class="card flush"><div class="tbl-wrap"><table>
       <thead><tr><th>Дата</th><th>Тип</th><th>Статья</th><th>Сумма</th><th></th></tr></thead>
-      <tbody>${rows.map(f => `<tr><td>${esc(f.date)}</td><td><span class="pill ${f.kind === 'income' ? 'good' : 'bad'}">${f.kind === 'income' ? 'доход' : 'расход'}</span></td><td>${esc(f.category)}</td><td><b>${money(f.amount)}</b></td><td><button class="danger x" onclick="removeRow('finances','${f.id}')">×</button></td></tr>`).join('') || '<tr><td colspan="5" class="empty">Записей нет</td></tr>'}</tbody>
+      <tbody>${rows.map(f => `<tr><td>${esc(f.date)}</td><td><span class="pill ${f.kind === 'income' ? 'good' : 'bad'}">${f.kind === 'income' ? 'доход' : 'расход'}</span></td><td>${esc(f.category)}</td><td><b>${money(f.amount)}</b></td><td><button type="button" class="danger x" aria-label="Удалить запись" title="Удалить запись" onclick="removeRow('finances','${f.id}')">${lineIcon(ICON.erase)}</button></td></tr>`).join('') || '<tr><td colspan="5" class="empty">Записей нет</td></tr>'}</tbody>
     </table></div></div>`;
 }
 async function saveFinance() {
@@ -1812,7 +1828,7 @@ async function paintMonthly() {
       + '<td class="ttl2">' + esc(r.period) + '</td><td>' + r.orders_count + '</td><td>' + money(r.amount) + '</td>'
       + '<td style="color:' + (num(r.profit) < 0 ? 'var(--bad)' : 'var(--good)') + '"><b>' + money(r.profit) + '</b></td>'
       + '<td><b>' + money(r.net) + '</b></td>'
-      + '<td><button class="ghost" onclick="event.stopPropagation();exportMonthCsv(\'' + r.period + '\')">CSV</button></td></tr>').join('')
+      + '<td><button class="ghost" onclick="event.stopPropagation();exportMonthCsv(\'' + r.period + '\')">' + lineIcon(ICON.download) + '<span>CSV</span></button></td></tr>').join('')
     + '</tbody></table></div></div>';
 }
 
@@ -1839,7 +1855,7 @@ function openMonth(period) {
     + '<div class="tbl-wrap"><table><thead><tr><th>Дата</th><th>Тип</th><th>Статья</th><th>Сумма</th></tr></thead><tbody>'
     + fin.map(f => '<tr><td>' + esc(f.date) + '</td><td>' + (f.kind === 'income' ? 'доход' : 'расход') + '</td><td>' + esc(f.category) + '</td><td>' + money(f.amount) + '</td></tr>').join('')
     + '</tbody></table></div>'
-    + '<div class="mf"><button class="ghost" onclick="exportMonthCsv(\'' + period + '\')">Скачать CSV</button></div>');
+    + '<div class="mf"><button class="ghost" onclick="exportMonthCsv(\'' + period + '\')">' + lineIcon(ICON.download) + '<span>Скачать CSV</span></button></div>');
 }
 
 function exportMonthCsv(period) {
@@ -1858,10 +1874,10 @@ function exportMonthCsv(period) {
 async function io() {
   $('main').innerHTML = `<div class="ph"><div><h2>Импорт и экспорт</h2><p>Выгрузка в CSV открывается в Excel</p></div></div>
     <div class="card"><div class="ch"><h3>Экспорт</h3></div><div class="row">
-      <button class="ghost" onclick="exportCsv('orders')">Заказы</button><button class="ghost" onclick="exportCsv('contacts')">Контакты</button><button class="ghost" onclick="exportCsv('finances')">Финансы</button></div></div>
+      <button class="ghost" onclick="exportCsv('orders')">${lineIcon(ICON.orders)}<span>Заказы</span></button><button class="ghost" onclick="exportCsv('contacts')">${lineIcon(ICON.clients)}<span>Контакты</span></button><button class="ghost" onclick="exportCsv('finances')">${lineIcon(ICON.finance)}<span>Финансы</span></button></div></div>
     <div class="card"><div class="ch"><h3>Импорт контактов из CSV</h3></div>
       <p class="muted" style="margin:0 0 12px">Столбцы: имя, телефон, почта, ссылка, сегмент (B2C/B2B). Первая строка — заголовки.</p>
-      <div class="row"><input type="file" id="csvFile" accept=".csv" style="max-width:300px"><button onclick="importCsv()">Импортировать</button><span id="ioMsg" class="muted"></span></div></div>`;
+      <div class="row"><input type="file" id="csvFile" accept=".csv" style="max-width:300px"><button onclick="importCsv()">${lineIcon(ICON.upload)}<span>Импортировать</span></button><span id="ioMsg" class="muted"></span></div></div>`;
 }
 function toCsv(rows) {
   if (!rows.length) return '';
@@ -1929,7 +1945,7 @@ async function docs() {
         <label>Категория<select id="dCat">${DOC_CATS.map(c => `<option>${c}</option>`).join('')}</select></label>
         <label style="grid-column:1/-1">Файл<input type="file" id="dFile"></label>
       </div>
-      <div class="row-end"><span id="dMsg" class="muted"></span><button onclick="uploadDoc()">Загрузить</button></div></div>
+      <div class="row-end"><span id="dMsg" class="muted"></span><button onclick="uploadDoc()">${lineIcon(ICON.upload)}<span>Загрузить</span></button></div></div>
     <div class="card flush">
       <div class="tbl-wrap"><table>
         <thead><tr><th>Документ</th><th>Категория</th><th>Загрузил</th><th>Дата</th><th>Размер</th><th></th></tr></thead>
@@ -1939,7 +1955,7 @@ async function docs() {
           <td class="muted">${esc(teamName(d.uploaded_by))}</td>
           <td class="muted">${fmtDT(d.created_at)}</td>
           <td class="muted">${fmtSize(d.file_size)}</td>
-          <td style="text-align:right;white-space:nowrap"><button class="ghost sm" onclick="openDoc('${d.id}')">Открыть</button> ${canDelete(d) ? `<button class="danger x" onclick="deleteDoc('${d.id}')">×</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="6" class="empty">Документов пока нет</td></tr>'}</tbody>
+          <td style="text-align:right;white-space:nowrap"><button class="ghost sm" onclick="openDoc('${d.id}')">${lineIcon(ICON.external)}<span>Открыть</span></button> ${canDelete(d) ? `<button type="button" class="danger x" aria-label="Удалить документ" title="Удалить документ" onclick="deleteDoc('${d.id}')">${lineIcon(ICON.erase)}</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="6" class="empty">Документов пока нет</td></tr>'}</tbody>
       </table></div>
     </div>`;
 }
