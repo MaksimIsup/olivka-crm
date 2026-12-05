@@ -308,7 +308,7 @@ function orderEconomics(o, products, costs) {
 }
 const stageName = k => SL[k] || k;
 const orderNo = o => (o.order_no != null ? '№ ' + o.order_no : '№ —');
-const designSum = o => num(o.design_qty) * num(o.design_price_per_unit);
+const designSum = o => o.design_included ? 0 : num(o.design_qty) * num(o.design_price_per_unit);
 const orderSum = o => num(o.qty) * num(o.price_per_unit) + designSum(o);
 const newOrderLink = '<a class="order-action" href="#calc">＋ Новый заказ</a>';
 const designCountField = (id, count) => `<label>Количество дизайнов<input id="${id}" type="number" step="1" min="1" max="2147483647" inputmode="numeric" value="${esc(count || 1)}"></label>`;
@@ -450,12 +450,13 @@ async function openOrder(id) {
   const [products, costs, tariff] = await Promise.all([
     isOwner ? q('products', 'select=*') : [],
     isOwner ? q('product_costs', 'select=*') : [],
-    !isOwner && o.product_id && o.design_price_per_unit == null
-      ? q('product_list', 'select=design_price&id=eq.' + encodeURIComponent(o.product_id))
+    !isOwner && o.product_id && o.design_price_per_unit == null && o.design_included !== true
+      ? q('product_list', 'select=design_price,design_included&id=eq.' + encodeURIComponent(o.product_id))
       : []
   ]);
-  const designRate = o.design_price_per_unit ??
-    (isOwner ? products.find(p => p.id === o.product_id) : tariff[0])?.design_price;
+  const product = isOwner ? products.find(p => p.id === o.product_id) : tariff[0];
+  const designIncluded = o.design_included ?? (o.design_price_per_unit == null && product?.design_included === true);
+  const designRate = designIncluded ? 0 : o.design_price_per_unit ?? product?.design_price;
   const eco = isOwner ? orderEconomics(o, products, costs) : null;
   openModal(`
     <div class="ch"><div><span class="pill brand">${orderNo(o)}</span> <b style="font-size:17px;margin-left:6px">${esc(o.product_name || 'Заказ')}</b></div>
@@ -469,7 +470,8 @@ async function openOrder(id) {
         <label class="design-toggle"><input id="mDesign" type="checkbox" ${num(o.design_qty) ? 'checked' : ''}> Добавить дизайн</label>
         <div id="mDesignFields" class="form design-fields" hidden>
           ${designCountField('mDesignQty', o.design_qty)}
-          ${isOwner ? `<label>Цена за дизайн, ₽<input id="mDesignPrice" type="number" value="${esc(designRate ?? '')}" min="0" step="0.01" inputmode="decimal" placeholder="Цена не задана"></label>` : ''}
+          ${isOwner && !designIncluded ? `<label>Цена за дизайн, ₽<input id="mDesignPrice" type="number" value="${esc(designRate ?? '')}" min="0" step="0.01" inputmode="decimal" placeholder="Цена не задана"></label>` : ''}
+          ${isOwner && designIncluded ? '<p class="muted">Дизайн включён в цену товара.</p>' : ''}
         </div>
       </div>
       <label>Срок сдачи<input id="mDue" type="date" value="${esc(o.due_date || '')}"></label>
@@ -493,7 +495,7 @@ async function openOrder(id) {
   const updateTotal = () => {
     const designQty = $('mDesign').checked ? num($('mDesignQty').value) : 0;
     const rate = priceField ? priceField.valueAsNumber : designRate;
-    const updated = { ...o, qty: num($('mQty').value), design_qty: designQty, design_price_per_unit: rate };
+    const updated = { ...o, qty: num($('mQty').value), design_qty: designQty, design_price_per_unit: rate, design_included: designIncluded };
     $('mOrderTotal').textContent = designQty && (rate == null || Number.isNaN(rate)) ? '—' : money(orderSum(updated));
     if (eco) {
       const current = orderEconomics(updated, products, costs);
@@ -573,7 +575,7 @@ async function deleteOrder(id) {
 async function calc() {
   const isOwner = me.role === 'owner';
   const [products, contacts, productDetails, costs] = await Promise.all([
-    q('product_list', 'select=id,name,sale_price,design_price&active=eq.true&order=name'),
+    q('product_list', 'select=id,name,sale_price,design_price,design_included&active=eq.true&order=name'),
     q('contacts', 'select=id,name,link&order=name'),
     isOwner ? q('products', 'select=*') : [],
     isOwner ? q('product_costs', 'select=*') : []
@@ -632,9 +634,10 @@ async function calc() {
     const product = selectedProduct();
     const qty = fields.qty.valueAsNumber || 0;
     const designs = fields.design.checked ? designQty.valueAsNumber || 0 : 0;
-    const missingPrice = product && (product.sale_price == null || (fields.design.checked && product.design_price == null));
     const price = product?.sale_price;
-    const designRate = product?.design_price;
+    const designIncluded = product?.design_included === true;
+    const designRate = designIncluded ? 0 : product?.design_price;
+    const missingPrice = product && (price == null || (fields.design.checked && designRate == null));
     const details = productDetails.find(p => p.id === product?.id);
     const designTotal = num(designRate) * designs;
     const result = calcOrder(details, qty, num(price), costs, designTotal);
@@ -647,7 +650,7 @@ async function calc() {
       ${!product ? '<p class="muted">Выберите товар, чтобы увидеть сумму.</p>' : ''}
       ${missingPrice ? `<p class="err">${priceMessage}</p>` : ''}
       ${isOwner && product ? `<div class="kv"><span>Товар, ${qty} шт.</span><b>${price == null ? '—' : money(price) + ' / шт.'}</b></div>
-      ${fields.design.checked ? `<div class="kv"><span>Дизайн, ${designs} шт.</span><b>${designRate == null ? '—' : money(designRate) + ' / шт.'}</b></div>` : ''}` : ''}
+      ${fields.design.checked ? `<div class="kv"><span>Дизайн, ${designs} шт.</span><b>${designIncluded ? 'Включён в цену' : designRate == null ? '—' : money(designRate) + ' / шт.'}</b></div>` : ''}` : ''}
       ${details && !missingPrice ? `<div class="kv"><span>Себестоимость и доставка</span><b>${money(result.cost)}</b></div>
       <div class="kv"><span>Реклама</span><b>${money(result.ad)}</b></div>
       <div class="kv"><span>Плата менеджера</span><b>${money(result.fee)}</b></div>
@@ -785,7 +788,7 @@ function paintClients() {
 async function openContact(id) {
   const c = contactCache.find(x => x.id === id);
   if (!c) return;
-  const linked = await q('orders', 'select=id,order_no,product_name,qty,price_per_unit,design_qty,design_price_per_unit,stage&contact_id=eq.' + id + '&order=order_no.desc');
+  const linked = await q('orders', 'select=id,order_no,product_name,qty,price_per_unit,design_qty,design_price_per_unit,design_included,stage&contact_id=eq.' + id + '&order=order_no.desc');
   openModal(`
     <div class="ch"><b style="font-size:17px">${esc(c.name)}</b><button class="ghost sm" onclick="closeModal()">Закрыть</button></div>
     <div class="form">
@@ -919,7 +922,11 @@ function productFields(id, p) {
   return `<div class="form">
     <label>Название<input id="pn_${id}" value="${esc(p.name)}"></label>
     <label>Цена продажи за шт., ₽<input id="ps_${id}" type="number" min="0.01" step="0.01" inputmode="decimal" value="${esc(p.sale_price ?? '')}"></label>
-    <label>Цена за дизайн, ₽<input id="pg_${id}" type="number" min="0" step="0.01" inputmode="decimal" value="${esc(p.design_price ?? '')}"></label>
+    <label>Оплата дизайна<select id="pgm_${id}" data-design-price="pg_${id}">
+      <option value="separate"${p.design_included ? '' : ' selected'}>Оплачивается отдельно</option>
+      <option value="included"${p.design_included ? ' selected' : ''}>Включён в цену товара</option>
+    </select></label>
+    <label${p.design_included ? ' hidden' : ''}>Доплата за один дизайн, ₽<input id="pg_${id}" type="number" min="0" step="0.01" inputmode="decimal" value="${esc(p.design_price ?? '')}"${p.design_included ? ' disabled' : ''}></label>
     <label>Себестоимость за шт., ₽${nf('pc_' + id, p.unit_cost)}</label>
     <label>Доставка за шт., ₽${nf('pd_' + id, p.delivery_cost)}</label>
     <label>Реклама, % от суммы заказа${nf('pa_' + id, p.ad_percent)}</label>
@@ -928,10 +935,12 @@ function productFields(id, p) {
   </div>`;
 }
 function readProductFields(id) {
+  const designPrice = $('pg_' + id);
   return {
     name: $('pn_' + id).value.trim(),
     sale_price: Number.isNaN($('ps_' + id).valueAsNumber) ? null : $('ps_' + id).valueAsNumber,
-    design_price: Number.isNaN($('pg_' + id).valueAsNumber) ? null : $('pg_' + id).valueAsNumber,
+    design_included: designPrice.disabled,
+    ...(designPrice.disabled ? {} : { design_price: Number.isNaN(designPrice.valueAsNumber) ? null : designPrice.valueAsNumber }),
     unit_cost: num($('pc_' + id).value),
     delivery_cost: num($('pd_' + id).value),
     ad_percent: num($('pa_' + id).value),
@@ -967,6 +976,14 @@ async function products() {
       ${productFields('new', { name: '', unit_cost: 0, delivery_cost: 0, ad_percent: 0, manager_fee_type: 'fixed', manager_fee_value: 0 })}
       <div class="row-end"><span id="pMsg" class="muted"></span><button onclick="saveNewProduct()">Добавить товар</button></div></div>
     ${prods.map(p => productCard(p, costs)).join('') || '<p class="muted">Товаров пока нет.</p>'}`;
+  $('main').querySelectorAll('select[data-design-price]').forEach(mode => {
+    const price = $(mode.dataset.designPrice);
+    mode.addEventListener('change', () => {
+      const included = mode.value === 'included';
+      price.disabled = included;
+      price.closest('label').hidden = included;
+    });
+  });
 }
 async function saveNewProduct() {
   const f = readProductFields('new');
