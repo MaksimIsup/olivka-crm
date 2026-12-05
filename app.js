@@ -30,7 +30,7 @@ const ICON = {
   settings: 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z M12 2v3 M12 19v3 M2 12h3 M19 12h3'
 };
 const GROUPS = [
-  ['Продажи', [['funnel', 'Воронка', 'both'], ['calc', 'Калькулятор', 'both'], ['orders', 'Заказы', 'both'], ['clients', 'Контакты', 'both'], ['tasks', 'Задачи', 'both'], ['docs', 'Документы', 'both']]],
+  ['Продажи', [['funnel', 'Воронка', 'both'], ['calc', 'Новый заказ', 'both'], ['orders', 'Заказы', 'both'], ['clients', 'Контакты', 'both'], ['tasks', 'Задачи', 'both'], ['docs', 'Документы', 'both']]],
   ['Управление', [['home', 'Главная', 'owner'], ['finance', 'Финансы', 'owner'], ['products', 'Товары и затраты', 'owner'], ['reports', 'Отчёты', 'owner']]],
   ['Система', [['io', 'Импорт и экспорт', 'owner'], ['settings', 'Роли и доступ', 'owner']]]
 ];
@@ -46,7 +46,8 @@ let route = 'home';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const money = n => Math.round(Number(n) || 0).toLocaleString('ru-RU') + ' ₽';
+const rubles = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 });
+const money = n => rubles.format(Number(n) || 0) + ' ₽';
 const num = v => Number(String(v ?? '').replace(',', '.').replace(/\s/g, '')) || 0;
 const today = () => new Date().toISOString().slice(0, 10);
 const nowIso = () => new Date().toISOString();
@@ -292,8 +293,8 @@ async function readAll() {
 // ---------- расчёт заказа ----------
 // Себестоимость = (себестоимость + доставка) × кол-во + доп. статьи.
 // Реклама = % от суммы заказа. Плата менеджера = ₽ за шт. или % от суммы.
-function calcOrder(p, qty, price, costs) {
-  const amount = qty * price;
+function calcOrder(p, qty, price, costs, designTotal = 0) {
+  const amount = qty * price + designTotal;
   if (!p) return { amount, cost: 0, ad: 0, fee: 0, profit: amount };
   const extra = (costs || []).filter(c => c.product_id === p.id)
     .reduce((s, c) => s + (c.per_unit ? num(c.amount) * qty : num(c.amount)), 0);
@@ -303,11 +304,24 @@ function calcOrder(p, qty, price, costs) {
   return { amount, cost, ad, fee, profit: amount - cost - ad - fee };
 }
 function orderEconomics(o, products, costs) {
-  return calcOrder(products.find(x => x.id === o.product_id), num(o.qty), num(o.price_per_unit), costs);
+  return calcOrder(products.find(x => x.id === o.product_id), num(o.qty), num(o.price_per_unit), costs, designSum(o));
 }
 const stageName = k => SL[k] || k;
 const orderNo = o => (o.order_no != null ? '№ ' + o.order_no : '№ —');
-const orderSum = o => num(o.qty) * num(o.price_per_unit);
+const designSum = o => num(o.design_qty) * num(o.design_price_per_unit);
+const orderSum = o => num(o.qty) * num(o.price_per_unit) + designSum(o);
+const newOrderLink = '<a class="order-action" href="#calc">＋ Новый заказ</a>';
+const designCountField = (id, count) => `<label>Количество дизайнов<input id="${id}" type="number" step="1" min="1" max="2147483647" inputmode="numeric" value="${esc(count || 1)}"></label>`;
+function bindDesignToggle(toggle, fields, qty, onChange) {
+  const sync = () => {
+    fields.hidden = !toggle.checked;
+    qty.disabled = !toggle.checked;
+    qty.required = toggle.checked;
+    onChange();
+  };
+  toggle.addEventListener('change', sync);
+  sync();
+}
 
 // ---------- главная (владелец) ----------
 async function home() {
@@ -370,7 +384,7 @@ async function home() {
 async function funnel() {
   const [orders, contacts] = await Promise.all([q('orders', 'select=*&order=due_date.asc.nullslast'), q('contacts', 'select=id,name')]);
   orderCache = orders; contactCache = contacts;
-  $('main').innerHTML = `<div class="ph"><div><h2>Воронка продаж</h2><p>Перетащите карточку в другой этап или откройте её для редактирования</p></div></div>
+  $('main').innerHTML = `<div class="ph"><div><h2>Воронка продаж</h2><p>Заказы по этапам производства</p></div>${newOrderLink}</div>
     <div class="card flush" style="margin-bottom:14px"><div class="toolbar">
       <input id="fSearch" placeholder="Поиск: товар, покупатель, номер" value="${esc(funnelQ)}" oninput="funnelQ=this.value;paintBoard()" style="max-width:340px">
       <div class="seg">
@@ -433,13 +447,16 @@ async function openOrder(id) {
   const o = orderCache.find(x => x.id === id);
   if (!o) return;
   const isOwner = me.role === 'owner';
-  let eco = null;
-  if (isOwner) {
-    const [products, costs] = await Promise.all([q('products', 'select=*'), q('product_costs', 'select=*')]);
-    eco = orderEconomics(o, products, costs);
-    const p = products.find(x => x.id === o.product_id);
-    if (p) eco.ad_percent = num(p.ad_percent);
-  }
+  const [products, costs, tariff] = await Promise.all([
+    isOwner ? q('products', 'select=*') : [],
+    isOwner ? q('product_costs', 'select=*') : [],
+    !isOwner && o.product_id && o.design_price_per_unit == null
+      ? q('product_list', 'select=design_price&id=eq.' + encodeURIComponent(o.product_id))
+      : []
+  ]);
+  const designRate = o.design_price_per_unit ??
+    (isOwner ? products.find(p => p.id === o.product_id) : tariff[0])?.design_price;
+  const eco = isOwner ? orderEconomics(o, products, costs) : null;
   openModal(`
     <div class="ch"><div><span class="pill brand">${orderNo(o)}</span> <b style="font-size:17px;margin-left:6px">${esc(o.product_name || 'Заказ')}</b></div>
       <button class="ghost sm" onclick="closeModal()">Закрыть</button></div>
@@ -447,110 +464,246 @@ async function openOrder(id) {
       <label>Статус<select id="mStage">${ALL_STAGES.map(([k, l]) => `<option value="${k}"${k === o.stage ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
       <label>Менеджер<select id="mManager" ${isOwner ? '' : 'disabled'}>${teamCache.map(t => `<option value="${t.user_id}"${t.user_id === o.manager_id ? ' selected' : ''}>${esc(t.full_name)}</option>`).join('')}</select></label>
       <label>Количество, шт.${nf('mQty', o.qty)}</label>
-      <label>Цена за штуку, ₽${nf('mPrice', o.price_per_unit)}</label>
+      <label>Цена за штуку, ₽<input value="${esc(o.price_per_unit)}" readonly></label>
+      <div class="design-block">
+        <label class="design-toggle"><input id="mDesign" type="checkbox" ${num(o.design_qty) ? 'checked' : ''}> Добавить дизайн</label>
+        <div id="mDesignFields" class="form design-fields" hidden>
+          ${designCountField('mDesignQty', o.design_qty)}
+          <label>Цена за дизайн, ₽<input id="mDesignPrice" type="number" value="${esc(designRate ?? '')}" min="0" step="0.01" inputmode="decimal" ${isOwner ? '' : 'readonly'} placeholder="Цена не задана"></label>
+        </div>
+      </div>
       <label>Срок сдачи<input id="mDue" type="date" value="${esc(o.due_date || '')}"></label>
       <label class="copy-field">Покупатель<span class="copy-row"><input id="mBuyer" value="${esc(o.buyer_name || '')}"><button type="button" class="copy-btn" title="Скопировать" aria-label="Скопировать покупателя" onclick="copyField('mBuyer')">⧉</button></span></label>
       <label class="copy-field">Ссылка на покупателя<span class="copy-row"><input id="mLink" value="${esc(o.buyer_link || '')}" placeholder="t.me/…, vk.com/…" spellcheck="false" autocapitalize="off" autocorrect="off"><button type="button" class="copy-btn" title="Скопировать" aria-label="Скопировать ссылку" onclick="copyField('mLink')">⧉</button></span></label>
       <label style="grid-column:1/-1">Комментарий<textarea id="mNote" rows="3">${esc(o.note || '')}</textarea></label>
     </div>
-    ${eco ? `<div class="calc-box" style="margin-top:16px">
-      <div class="kv"><span>Сумма заказа</span><b>${money(eco.amount)}</b></div>
+    <div class="kv total" style="margin-top:14px"><span>Сумма заказа</span><b id="mOrderTotal">${money(orderSum(o))}</b></div>
+    ${eco ? `<div id="mOrderEconomics" class="calc-box" style="margin-top:16px">
       <div class="kv"><span>Себестоимость и доставка</span><b>− ${money(eco.cost)}</b></div>
       <div class="kv"><span>Реклама</span><b>− ${money(eco.ad)}</b></div>
       <div class="kv"><span>Плата менеджера</span><b>− ${money(eco.fee)}</b></div>
       <div class="kv total"><span>Прибыль по заказу</span><b style="color:${eco.profit < 0 ? 'var(--bad)' : 'var(--good)'}">${money(eco.profit)}</b></div>
-    </div>` : `<div class="kv total" style="margin-top:14px"><span>Сумма заказа</span><b>${money(orderSum(o))}</b></div>`}
+    </div>` : ''}
     <div class="row-end">
       ${isOwner ? `<button class="danger sm" onclick="deleteOrder('${o.id}')">Удалить заказ</button>` : ''}
-      <button onclick="saveOrderCard('${o.id}')">Сохранить</button>
+      <button id="mOrderSave" onclick="saveOrderCard('${o.id}')">Сохранить</button>
     </div>`);
+
+  const updateTotal = () => {
+    const designQty = $('mDesign').checked ? num($('mDesignQty').value) : 0;
+    const updated = { ...o, qty: num($('mQty').value), design_qty: designQty, design_price_per_unit: num($('mDesignPrice').value) };
+    $('mOrderTotal').textContent = money(orderSum(updated));
+    if (eco) {
+      const current = orderEconomics(updated, products, costs);
+      const [cost, ad, fee, profit] = $('mOrderEconomics').querySelectorAll('b');
+      cost.textContent = '− ' + money(current.cost);
+      ad.textContent = '− ' + money(current.ad);
+      fee.textContent = '− ' + money(current.fee);
+      profit.textContent = money(current.profit);
+      profit.style.color = current.profit < 0 ? 'var(--bad)' : 'var(--good)';
+    }
+  };
+  bindDesignToggle($('mDesign'), $('mDesignFields'), $('mDesignQty'), updateTotal);
+  ['mQty', 'mDesignQty', 'mDesignPrice'].forEach(id => $(id).addEventListener('input', updateTotal));
 }
 async function saveOrderCard(id) {
+  const submit = $('mOrderSave');
+  if (submit.disabled) return;
+  const design = $('mDesign').checked;
+  const designQty = $('mDesignQty');
+  const designPrice = $('mDesignPrice');
+  if (design && !designQty.reportValidity()) return;
+  if (design && (designPrice.value === '' || !designPrice.reportValidity())) {
+    toast('Укажите цену за дизайн в карточке товара или заказа.', true);
+    return;
+  }
   const row = {
     stage: $('mStage').value,
     qty: Math.max(1, Math.round(num($('mQty').value))),
-    price_per_unit: num($('mPrice').value),
+    design_qty: design ? designQty.valueAsNumber : 0,
     due_date: $('mDue').value || null,
     buyer_name: $('mBuyer').value.trim(),
     buyer_link: $('mLink').value.trim(),
     note: $('mNote').value.trim()
   };
-  if (me.role === 'owner') row.manager_id = $('mManager').value;
+  if (me.role === 'owner') {
+    row.manager_id = $('mManager').value;
+    if (design) row.design_price_per_unit = designPrice.valueAsNumber;
+  }
+  submit.disabled = true;
   try { await upd('orders', id, row); closeModal(); toast('Заказ сохранён'); rerender(); }
   catch (err) { toast('Не удалось сохранить: ' + err.message, true); }
+  finally { submit.disabled = false; }
 }
+const pendingOrderDeletions = new Set();
 async function deleteOrder(id) {
-  if (!confirm('Удалить заказ? Действие необратимо.')) return;
-  try { await del('orders', id); closeModal(); toast('Заказ удалён'); rerender(); }
-  catch (err) { toast(err.message, true); }
+  if (me?.role !== 'owner') { toast('Удалять заказы может только владелец', true); return; }
+  if (pendingOrderDeletions.has(id)) return;
+  const order = orderCache.find(o => o.id === id);
+  if (!order) { toast('Заказ не найден. Обновите список.', true); return; }
+  const label = order.order_no == null ? '' : ' ' + orderNo(order);
+  if (!confirm('Удалить заказ' + label + '? Действие необратимо.')) return;
+  pendingOrderDeletions.add(id);
+  try {
+    const deleted = await api('/rest/v1/orders?id=eq.' + encodeURIComponent(id) + '&select=id', {
+      method: 'DELETE', headers: { Prefer: 'return=representation' }
+    });
+    if (deleted?.[0]?.id !== id) {
+      toast('Заказ' + label + ' не удалён. Обновите список и проверьте права доступа.', true);
+      return;
+    }
+    closeModal();
+    toast('Заказ' + label + ' удалён');
+    rerender();
+  } catch (err) {
+    toast('Не удалось удалить заказ' + label + '. ' + err.message, true);
+  } finally {
+    pendingOrderDeletions.delete(id);
+  }
 }
 
-// ---------- калькулятор ----------
+// ---------- новый заказ ----------
 async function calc() {
-  const [products, contacts] = await Promise.all([
-    q('product_list', 'select=id,name,active&active=eq.true&order=name'),
-    q('contacts', 'select=id,name,link&order=name')
+  const isOwner = me.role === 'owner';
+  const [products, contacts, productDetails, costs] = await Promise.all([
+    q('product_list', 'select=id,name,sale_price,design_price&active=eq.true&order=name'),
+    q('contacts', 'select=id,name,link&order=name'),
+    isOwner ? q('products', 'select=*') : [],
+    isOwner ? q('product_costs', 'select=*') : []
   ]);
-  window._products = products;
-  $('main').innerHTML = `<div class="ph"><div><h2>Калькулятор заказа</h2><p>Заполните заказ: номер присвоится автоматически</p></div></div>
-    <div class="card">
-      <div class="form">
-        <label>Название товара<select id="cProduct"><option value="">— выберите —</option>${products.map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join('')}</select></label>
-        <label>Количество, шт.${nf('cQty', '1', 'oninput="previewOrder()"')}</label>
-        <label>Цена за штуку, ₽${nf('cPrice', '0', 'oninput="previewOrder()"')}</label>
-        <label>Дата сдачи<input id="cDue" type="date" value="${today()}"></label>
-        <label>Покупатель<input id="cBuyer" placeholder="ФИО или название"></label>
-        <label>Ссылка на покупателя<input id="cLink" placeholder="t.me/…, vk.com/…"></label>
-        <label>Контакт из базы<select id="cContact"><option value="">— не выбран —</option>${contacts.map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join('')}</select></label>
-        <label>Комментарий<input id="cNote"></label>
+  if (route !== 'calc') return;
+
+  $('main').innerHTML = `<div class="ph"><div><h2>Новый заказ</h2><p>Номер присвоится после сохранения</p></div></div>
+    <form id="newOrder" class="order-editor">
+      <div>
+        <section class="card">
+          <h3>Покупатель</h3>
+          <div class="form">
+            <label class="order-wide">Контакт из базы<select name="contact"><option value="">Ввести данные вручную</option>${contacts.map(c => `<option value="${esc(c.id)}">${esc(c.name)}${c.link ? ' · ' + esc(c.link) : ''}</option>`).join('')}</select></label>
+            <label>Имя или компания <span aria-hidden="true">*</span><input name="buyer" required placeholder="Как обращаться к клиенту"></label>
+            <label>Ссылка на переписку<input name="link" placeholder="t.me/… или vk.com/…"></label>
+          </div>
+        </section>
+        <section class="card">
+          <h3>Тираж и дизайн</h3>
+          <div class="form">
+            <label>Товар <span aria-hidden="true">*</span><select name="product" required><option value="">Выберите товар</option>${products.map(p => `<option value="${esc(p.id)}">${esc(p.name)}${p.sale_price == null ? ' · цена не задана' : ' · ' + money(p.sale_price)}</option>`).join('')}</select></label>
+            <label>Количество товара, шт. <span aria-hidden="true">*</span><input name="qty" type="number" inputmode="numeric" min="1" max="2147483647" step="1" value="1" required></label>
+            <div class="design-block">
+              <label class="design-toggle"><input name="design" type="checkbox"> Добавить дизайн</label>
+              <div id="cDesignFields" class="form design-fields" hidden>
+                ${designCountField('cDesignQty', 1)}
+              </div>
+            </div>
+          </div>
+        </section>
+        <section class="card">
+          <h3>Срок и детали</h3>
+          <div class="form">
+            <label>Дата сдачи<input name="due" type="date"><small>Можно указать после согласования с клиентом.</small></label>
+            <label class="order-wide">Внутренний комментарий<textarea name="note" rows="3" placeholder="Размер, материал и другие договорённости по заказу"></textarea></label>
+          </div>
+        </section>
       </div>
-      <div id="preview" class="calc-box"><p class="muted" style="margin:10px 0">Выберите товар, чтобы увидеть расчёт.</p></div>
-      <div class="row-end"><span id="cMsg" class="muted"></span><button onclick="saveOrder()">Создать заказ</button></div>
-    </div>`;
-  $('cProduct').onchange = previewOrder;
-}
-async function previewOrder() {
-  const pid = $('cProduct') && $('cProduct').value;
-  if (!pid) return;
-  const qty = num($('cQty').value), price = num($('cPrice').value);
-  if (me.role !== 'owner') {
-    $('preview').innerHTML = `<div class="kv total"><span>Сумма заказа</span><b>${money(qty * price)}</b></div>`;
-    return;
-  }
-  const [costs, prods] = await Promise.all([q('product_costs', 'select=*&product_id=eq.' + pid), q('products', 'select=*&id=eq.' + pid)]);
-  const p = prods[0];
-  const r = calcOrder(p, qty, price, costs);
-  const feeTxt = p.manager_fee_type === 'percent' ? num(p.manager_fee_value) + '% от сделки' : money(p.manager_fee_value) + ' за шт.';
-  $('preview').innerHTML = `
-    <div class="kv"><span>Сумма заказа</span><b>${money(r.amount)}</b></div>
-    <div class="kv"><span>Себестоимость и доставка</span><b>− ${money(r.cost)}</b></div>
-    <div class="kv"><span>Реклама · ${num(p.ad_percent)}% от суммы</span><b>− ${money(r.ad)}</b></div>
-    <div class="kv"><span>Плата менеджера · ${feeTxt}</span><b>− ${money(r.fee)}</b></div>
-    <div class="kv total"><span>Прибыль по заказу</span><b style="color:${r.profit < 0 ? 'var(--bad)' : 'var(--good)'}">${money(r.profit)}</b></div>`;
-}
-async function saveOrder() {
-  const pid = $('cProduct').value;
-  if (!pid) { $('cMsg').textContent = 'Выберите товар'; return; }
-  const p = (window._products || []).find(x => x.id === pid);
-  const row = {
-    product_id: pid, product_name: p ? p.name : '', qty: Math.max(1, Math.round(num($('cQty').value))),
-    price_per_unit: num($('cPrice').value), due_date: $('cDue').value || null,
-    buyer_name: $('cBuyer').value.trim(), buyer_link: $('cLink').value.trim(),
-    contact_id: $('cContact').value || null, note: $('cNote').value.trim(), stage: 'new', manager_id: me.user_id
+      <aside class="card order-summary">
+        <h3>Сводка заказа</h3>
+        <div id="preview" aria-live="polite"></div>
+        <div class="kv"><span>Ответственная</span><b>${esc(me.full_name)}</b></div>
+        <p id="cMsg" class="err" role="alert" hidden></p>
+        <button type="submit">Создать заказ</button>
+      </aside>
+    </form>`;
+
+  const form = $('newOrder');
+  const fields = form.elements;
+  const designQty = $('cDesignQty');
+  const preview = $('preview');
+  const message = $('cMsg');
+  const submit = form.querySelector('button[type="submit"]');
+  const selectedProduct = () => products.find(p => String(p.id) === fields.product.value);
+  const updateSummary = () => {
+    const product = selectedProduct();
+    const qty = fields.qty.valueAsNumber || 0;
+    const designs = fields.design.checked ? designQty.valueAsNumber || 0 : 0;
+    const missingPrice = product && (product.sale_price == null || (fields.design.checked && product.design_price == null));
+    const price = product?.sale_price;
+    const designRate = product?.design_price;
+    const details = productDetails.find(p => p.id === product?.id);
+    const designTotal = num(designRate) * designs;
+    const result = calcOrder(details, qty, num(price), costs, designTotal);
+    const total = product && !missingPrice ? money(result.amount) : '—';
+    const priceMessage = product?.sale_price == null
+      ? 'Владелец должен указать цену за штуку в карточке товара.'
+      : 'Владелец должен указать цену за дизайн в карточке товара.';
+    preview.innerHTML = `
+      <div class="order-total"><span>Сумма заказа</span><strong>${total}</strong></div>
+      ${product ? `<div class="kv"><span>Товар, ${qty} шт.</span><b>${price == null ? '—' : money(price) + ' / шт.'}</b></div>
+      ${fields.design.checked ? `<div class="kv"><span>Дизайн, ${designs} шт.</span><b>${designRate == null ? '—' : money(designRate) + ' / шт.'}</b></div>` : ''}
+      ${missingPrice ? `<p class="err">${priceMessage}</p>` : ''}` : '<p class="muted">Выберите товар, чтобы увидеть цены.</p>'}
+      ${details && !missingPrice ? `<div class="kv"><span>Себестоимость и доставка</span><b>${money(result.cost)}</b></div>
+      <div class="kv"><span>Реклама</span><b>${money(result.ad)}</b></div>
+      <div class="kv"><span>Плата менеджера</span><b>${money(result.fee)}</b></div>
+      <div class="kv"><span>Прибыль по заказу</span><b>${money(result.profit)}</b></div>` : ''}`;
+    fields.product.setCustomValidity(missingPrice ? priceMessage : '');
   };
-  try {
-    const created = await ins('orders', row);
-    const no = created && created[0] ? created[0].order_no : '';
-    toast('Заказ № ' + no + ' создан');
-    $('cMsg').textContent = '';
-    $('cBuyer').value = ''; $('cLink').value = ''; $('cNote').value = '';
-  } catch (err) { toast('Не удалось создать заказ: ' + err.message, true); }
+
+  fields.contact.addEventListener('change', () => {
+    const contact = contacts.find(c => String(c.id) === fields.contact.value);
+    if (contact) {
+      fields.buyer.value = contact.name || '';
+      fields.link.value = contact.link || '';
+    }
+    fields.buyer.setCustomValidity('');
+  });
+  fields.buyer.addEventListener('input', () => fields.buyer.setCustomValidity(''));
+  fields.product.addEventListener('change', updateSummary);
+  fields.qty.addEventListener('input', updateSummary);
+  designQty.addEventListener('input', updateSummary);
+  bindDesignToggle(fields.design, $('cDesignFields'), designQty, updateSummary);
+
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    if (submit.disabled) return;
+    const buyer = fields.buyer.value.trim();
+    if (!buyer) {
+      fields.buyer.setCustomValidity('Укажите имя покупателя или название компании.');
+      fields.buyer.reportValidity();
+      return;
+    }
+    const product = selectedProduct();
+    if (!product) return;
+    submit.disabled = true;
+    submit.textContent = 'Сохраняем…';
+    message.hidden = true;
+    try {
+      const [created] = await ins('orders', {
+        product_id: product.id, product_name: product.name,
+        qty: fields.qty.valueAsNumber, price_per_unit: Number(product.sale_price),
+        design_qty: fields.design.checked ? designQty.valueAsNumber : 0,
+        due_date: fields.due.value || null, buyer_name: buyer,
+        buyer_link: fields.link.value.trim(), contact_id: fields.contact.value || null,
+        note: fields.note.value.trim(), stage: 'new', manager_id: me.user_id
+      });
+      toast(created?.order_no == null ? 'Заказ создан' : 'Заказ № ' + created.order_no + ' создан');
+      if (form.isConnected) {
+        orderQ = '';
+        orderStage = '';
+        location.hash = 'orders';
+      }
+    } catch (err) {
+      message.textContent = 'Не удалось создать заказ. ' + err.message;
+      message.hidden = false;
+    } finally {
+      submit.disabled = false;
+      submit.textContent = 'Создать заказ';
+    }
+  });
 }
 
 // ---------- заказы ----------
 async function orders() {
-  orderCache = await q('orders', 'select=*&order=order_no.desc');
-  $('main').innerHTML = `<div class="ph"><div><h2>Заказы</h2><p>Все заказы, сортировка по номеру. Нажмите строку, чтобы открыть карточку</p></div></div>
+  orderCache = await q('orders', 'select=*&order=created_at.desc,order_no.desc');
+  $('main').innerHTML = `<div class="ph"><div><h2>Заказы</h2><p>Сначала новые по дате создания. Нажмите на заказ, чтобы открыть его.</p></div>${newOrderLink}</div>
     <div class="card flush">
       <div class="toolbar">
         <input id="oSearch" placeholder="Поиск: товар, покупатель, номер" value="${esc(orderQ)}" oninput="orderQ=this.value;paintOrders()" style="max-width:320px">
@@ -576,7 +729,7 @@ function paintOrders() {
       <td class="c-buyer">${esc(o.buyer_name)}${o.buyer_link ? ` <a href="${esc(linkHref(o.buyer_link))}" target="_blank" rel="noopener">ссылка</a>` : ''}</td>
       <td class="c-mgr muted">${esc(teamName(o.manager_id))}</td>
       <td class="c-stage"><select class="inline" onchange="setStage('${o.id}',this.value)">${ALL_STAGES.map(([k, l]) => `<option value="${k}"${k === o.stage ? ' selected' : ''}>${l}</option>`).join('')}</select></td>
-      ${me.role === 'owner' ? `<td class="c-del"><button class="danger x" onclick="removeRow('orders','${o.id}')">×</button></td>` : ''}
+      ${me.role === 'owner' ? `<td class="c-del"><button class="danger x" aria-label="Удалить заказ ${orderNo(o)}" onclick="deleteOrder('${o.id}')">×</button></td>` : ''}
     </tr>`).join('') || `<tr><td colspan="9" class="empty">Заказов не найдено</td></tr>`;
 }
 async function removeRow(table, id) {
@@ -624,7 +777,7 @@ function paintClients() {
 async function openContact(id) {
   const c = contactCache.find(x => x.id === id);
   if (!c) return;
-  const linked = await q('orders', 'select=id,order_no,product_name,qty,price_per_unit,stage&contact_id=eq.' + id + '&order=order_no.desc');
+  const linked = await q('orders', 'select=id,order_no,product_name,qty,price_per_unit,design_qty,design_price_per_unit,stage&contact_id=eq.' + id + '&order=order_no.desc');
   openModal(`
     <div class="ch"><b style="font-size:17px">${esc(c.name)}</b><button class="ghost sm" onclick="closeModal()">Закрыть</button></div>
     <div class="form">
@@ -698,7 +851,7 @@ async function tasks() {
   const list = rows.filter(t => taskFilter === 'mine' ? t.assignee_id === me.user_id
     : taskFilter === 'by' ? t.author_id === me.user_id && t.assignee_id !== me.user_id : true);
   const now = nowIso();
-  $('main').innerHTML = `<div class="ph"><div><h2>Задачи</h2><p>Ставьте задачу конкретному человеку: он получит уведомление</p></div></div>
+  $('main').innerHTML = `<div class="ph"><div><h2>Задачи</h2><p>При назначении задачи коллеге уведомление появится в его колокольчике CRM.</p></div></div>
     <div class="card"><div class="ch"><h3>Новая задача</h3></div>
       <div class="form">
         <label style="grid-column:span 2">Что сделать<input id="tTitle" placeholder="например, обновить макет для заказа"></label>
@@ -757,6 +910,8 @@ async function toggleTask(id, done) {
 function productFields(id, p) {
   return `<div class="form">
     <label>Название<input id="pn_${id}" value="${esc(p.name)}"></label>
+    <label>Цена продажи за шт., ₽<input id="ps_${id}" type="number" min="0.01" step="0.01" inputmode="decimal" value="${esc(p.sale_price ?? '')}"></label>
+    <label>Цена за дизайн, ₽<input id="pg_${id}" type="number" min="0" step="0.01" inputmode="decimal" value="${esc(p.design_price ?? '')}"></label>
     <label>Себестоимость за шт., ₽${nf('pc_' + id, p.unit_cost)}</label>
     <label>Доставка за шт., ₽${nf('pd_' + id, p.delivery_cost)}</label>
     <label>Реклама, % от суммы заказа${nf('pa_' + id, p.ad_percent)}</label>
@@ -767,6 +922,8 @@ function productFields(id, p) {
 function readProductFields(id) {
   return {
     name: $('pn_' + id).value.trim(),
+    sale_price: Number.isNaN($('ps_' + id).valueAsNumber) ? null : $('ps_' + id).valueAsNumber,
+    design_price: Number.isNaN($('pg_' + id).valueAsNumber) ? null : $('pg_' + id).valueAsNumber,
     unit_cost: num($('pc_' + id).value),
     delivery_cost: num($('pd_' + id).value),
     ad_percent: num($('pa_' + id).value),
@@ -793,7 +950,7 @@ async function products() {
     q('products', 'select=*&order=name'), q('product_costs', 'select=*'), q('fixed_expenses', 'select=*&order=name')
   ]);
   const fixedTotal = fixed.filter(f => f.active).reduce((s, f) => s + num(f.amount), 0);
-  $('main').innerHTML = `<div class="ph"><div><h2>Товары и затраты</h2><p>Себестоимость, доставка, реклама и плата менеджера по каждому товару</p></div></div>
+  $('main').innerHTML = `<div class="ph"><div><h2>Товары и затраты</h2><p>Цены продажи, тарифы на дизайн и расходы по товарам</p></div></div>
     <div class="card"><div class="ch"><h3>Обязательные платежи в месяц</h3><span class="pill bad">${money(fixedTotal)} в месяц</span></div>
       <div class="tbl-wrap"><table>${fixed.map(f => `<tr><td>${esc(f.name)}</td><td style="text-align:right">${nf('fx_' + f.id, f.amount, `onchange="saveFixed('${f.id}',this.value)" style="width:150px;display:inline-block"`)} ₽</td><td style="text-align:right"><button class="danger x" onclick="removeRow('fixed_expenses','${f.id}')">×</button></td></tr>`).join('')}</table></div>
       <div class="row"><label style="flex:2;min-width:160px">Название<input id="fxName" placeholder="например, интернет"></label>
@@ -806,11 +963,14 @@ async function products() {
 async function saveNewProduct() {
   const f = readProductFields('new');
   if (!f.name) { $('pMsg').textContent = 'Введите название'; return; }
+  if (!$('ps_new').reportValidity() || !$('pg_new').reportValidity()) return;
+  if (f.sale_price == null) { $('pMsg').textContent = 'Укажите цену продажи за штуку'; return; }
   try { await ins('products', f); toast('Товар добавлен'); rerender(); } catch (err) { toast(err.message, true); }
 }
 async function saveProduct(pid) {
   const f = readProductFields(pid);
   if (!f.name) { toast('Название не может быть пустым', true); return; }
+  if (!$('ps_' + pid).reportValidity() || !$('pg_' + pid).reportValidity()) return;
   try { await upd('products', pid, f); toast('Сохранено'); rerender(); } catch (err) { toast(err.message, true); }
 }
 async function saveCost(pid) {
@@ -1000,7 +1160,7 @@ async function settings() {
       <thead><tr><th>Раздел</th><th>Владелец</th><th>Менеджер</th></tr></thead>
       <tbody>
         <tr><td>Главная, финансы, отчёты, товары и себестоимость, импорт</td><td><span class="pill good">да</span></td><td><span class="pill">нет</span></td></tr>
-        <tr><td>Воронка, калькулятор, заказы, контакты, задачи</td><td><span class="pill good">да</span></td><td><span class="pill good">да</span></td></tr>
+        <tr><td>Воронка, новый заказ, заказы, контакты, задачи</td><td><span class="pill good">да</span></td><td><span class="pill good">да</span></td></tr>
         <tr><td>Удаление заказов</td><td><span class="pill good">да</span></td><td><span class="pill">нет</span></td></tr>
       </tbody></table></div></div>
     <div class="card flush"><div class="tbl-wrap"><table>
