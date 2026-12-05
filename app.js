@@ -922,11 +922,11 @@ function productFields(id, p) {
   return `<div class="form">
     <label>Название<input id="pn_${id}" value="${esc(p.name)}"></label>
     <label>Цена продажи за шт., ₽<input id="ps_${id}" type="number" min="0.01" step="0.01" inputmode="decimal" value="${esc(p.sale_price ?? '')}"></label>
-    <label>Оплата дизайна<select id="pgm_${id}" data-design-price="pg_${id}">
+    <label>Оплата дизайна клиентом<select id="pgm_${id}">
       <option value="separate"${p.design_included ? '' : ' selected'}>Оплачивается отдельно</option>
       <option value="included"${p.design_included ? ' selected' : ''}>Включён в цену товара</option>
     </select></label>
-    <label${p.design_included ? ' hidden' : ''}>Доплата за один дизайн, ₽<input id="pg_${id}" type="number" min="0" step="0.01" inputmode="decimal" value="${esc(p.design_price ?? '')}"${p.design_included ? ' disabled' : ''}></label>
+    <label>Тариф за один дизайн, ₽<input id="pg_${id}" type="number" min="0" step="0.01" inputmode="decimal" value="${esc(p.design_price ?? '')}" aria-describedby="pg_hint_${id}"><small id="pg_hint_${id}" class="muted">Начисляется менеджеру за каждый дизайн.</small></label>
     <label>Себестоимость за шт., ₽${nf('pc_' + id, p.unit_cost)}</label>
     <label>Доставка за шт., ₽${nf('pd_' + id, p.delivery_cost)}</label>
     <label>Реклама, % от суммы заказа${nf('pa_' + id, p.ad_percent)}</label>
@@ -939,8 +939,8 @@ function readProductFields(id) {
   return {
     name: $('pn_' + id).value.trim(),
     sale_price: Number.isNaN($('ps_' + id).valueAsNumber) ? null : $('ps_' + id).valueAsNumber,
-    design_included: designPrice.disabled,
-    ...(designPrice.disabled ? {} : { design_price: Number.isNaN(designPrice.valueAsNumber) ? null : designPrice.valueAsNumber }),
+    design_included: $('pgm_' + id).value === 'included',
+    design_price: Number.isNaN(designPrice.valueAsNumber) ? null : designPrice.valueAsNumber,
     unit_cost: num($('pc_' + id).value),
     delivery_cost: num($('pd_' + id).value),
     ad_percent: num($('pa_' + id).value),
@@ -976,14 +976,6 @@ async function products() {
       ${productFields('new', { name: '', unit_cost: 0, delivery_cost: 0, ad_percent: 0, manager_fee_type: 'fixed', manager_fee_value: 0 })}
       <div class="row-end"><span id="pMsg" class="muted"></span><button onclick="saveNewProduct()">Добавить товар</button></div></div>
     ${prods.map(p => productCard(p, costs)).join('') || '<p class="muted">Товаров пока нет.</p>'}`;
-  $('main').querySelectorAll('select[data-design-price]').forEach(mode => {
-    const price = $(mode.dataset.designPrice);
-    mode.addEventListener('change', () => {
-      const included = mode.value === 'included';
-      price.disabled = included;
-      price.closest('label').hidden = included;
-    });
-  });
 }
 async function saveNewProduct() {
   const f = readProductFields('new');
