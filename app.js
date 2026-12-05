@@ -170,6 +170,7 @@ function openModal(html, { drawer = false, opener } = {}) {
 function closeModal({ force = false, restoreFocus = true } = {}) {
   const modal = $('modalBg');
   if (!modal) return true;
+  selectClose();
   if (!force && modal.beforeClose && !modal.beforeClose()) return false;
   modal.afterClose?.();
   modal.remove();
@@ -311,6 +312,7 @@ document.addEventListener('keydown', event => {
 window.addEventListener('hashchange', () => go(location.hash.slice(1)));
 function go(r) {
   if (!me) return;
+  selectClose();
   if (closeModal() === false) {
     history.replaceState(null, '', '#' + route);
     return;
@@ -750,6 +752,7 @@ function paintBoard({ animate = false, selectMatchingStage = false } = {}) {
     const focusedOrder = board.contains(active) && active.closest('[data-board-order]');
     const before = animate && !matchMedia('(prefers-reduced-motion: reduce)').matches ? boardCardPositions(board) : null;
     board.innerHTML = boardHtml(orders);
+    syncOliveSelects();
     if (focusedOrder) {
       const card = $('board-order-' + focusedOrder.dataset.boardOrder);
       const next = card?.querySelector(active.matches('[data-board-status]') ? '[data-board-status]' : '[data-open-board-order]');
@@ -1417,7 +1420,7 @@ async function orders() {
   });
   $('ordersBody').addEventListener('click', event => {
     const row = event.target.closest('[data-order-row]');
-    if (!row || event.target.closest('select, a')) return;
+    if (!row || event.target.closest('select, a, .olive-select')) return;
     if (event.target.closest('[data-delete-order]')) {
       deleteOrder(row.dataset.orderRow);
       return;
@@ -1483,6 +1486,7 @@ function paintOrders(highlightId) {
     });
   }
   body.innerHTML = rows.map(o => orderRow(o, highlightId)).join('');
+  syncOliveSelects();
   if (activeStage) [...body.querySelectorAll('[data-stage-order]')].find(el => el.dataset.stageOrder === activeStage)?.focus({ preventScroll: true });
 }
 
@@ -1873,6 +1877,223 @@ function exportMonthCsv(period) {
 }
 
 // ---------- импорт и экспорт (владелец) ----------
+
+/* Branded select: native value and existing form/event/API logic stay intact. */
+const selectViews = new WeakMap();
+let openSelectView = null;
+let selectViewCounter = 0;
+const selectChevron = '<svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m4 6 4 4 4-4"/></svg>';
+
+function selectClose() {
+  const view = openSelectView;
+  if (!view) return;
+  openSelectView = null;
+  view.trigger.setAttribute('aria-expanded', 'false');
+  view.trigger.removeAttribute('aria-activedescendant');
+  view.popup.remove();
+  view.popup = null;
+}
+function selectPosition(view) {
+  if (!view.trigger.isConnected || !view.trigger.getClientRects().length) { selectClose(); return; }
+  const r = view.trigger.getBoundingClientRect();
+  const vv = window.visualViewport;
+  const leftEdge = vv?.offsetLeft || 0, topEdge = vv?.offsetTop || 0;
+  const width = vv?.width || window.innerWidth, height = vv?.height || window.innerHeight;
+  const bottomEdge = topEdge + height, rightEdge = leftEdge + width;
+  const below = bottomEdge - r.bottom - 12, above = r.top - topEdge - 12;
+  const desired = Math.min(320, view.popup.scrollHeight + 2);
+  const up = below < desired && above > below;
+  const maxHeight = Math.max(44, Math.min(320, up ? above : below));
+  const w = Math.min(Math.max(r.width, 220), width - 16);
+  view.popup.style.width = w + 'px';
+  view.popup.style.maxHeight = maxHeight + 'px';
+  view.popup.style.left = Math.max(leftEdge + 8, Math.min(r.left, rightEdge - w - 8)) + 'px';
+  const h = Math.min(view.popup.scrollHeight + 2, maxHeight);
+  view.popup.style.top = (up ? Math.max(topEdge + 8, r.top - h - 6) : r.bottom + 6) + 'px';
+  view.popup.dataset.direction = up ? 'up' : 'down';
+}
+function selectSync(view) {
+  const {select, trigger, wrap, text, dot} = view;
+  const option = select.selectedOptions[0];
+  const value = select.value;
+  const label = option?.label || option?.textContent || 'Выберите';
+  if (text.textContent !== label) { text.textContent = label; trigger.title = label; }
+  trigger.disabled = select.disabled;
+  const required = String(select.required);
+  if (trigger.getAttribute('aria-required') !== required) trigger.setAttribute('aria-required', required);
+  wrap.dataset.empty = String(!value);
+  if (view.stage) {
+    wrap.style.setProperty('--stage-color', SC[value] || 'var(--muted)');
+    dot.hidden = !value;
+  }
+}
+function selectOptions(view) {
+  return [...view.select.options].filter(o => !o.hidden && !o.disabled);
+}
+function selectHighlight(view, i) {
+  if (!view.popup) return;
+  const options = [...view.popup.querySelectorAll('[role=option]')];
+  if (!options.length) return;
+  view.index = Math.min(Math.max(0,i), options.length - 1);
+  options.forEach((o,j) => o.classList.toggle('is-active',j === view.index));
+  const active = options[view.index];
+  view.trigger.setAttribute('aria-activedescendant', active.id);
+  if (active.offsetTop < view.popup.scrollTop) view.popup.scrollTop = active.offsetTop;
+  else if (active.offsetTop + active.offsetHeight > view.popup.scrollTop + view.popup.clientHeight)
+    view.popup.scrollTop = active.offsetTop + active.offsetHeight - view.popup.clientHeight;
+}
+function selectChoose(view, i) {
+  const option = view.options[i];
+  if (!option || !view.select.isConnected || view.select.disabled) { selectClose(); return; }
+  const changed = view.select.selectedIndex !== option.index;
+  selectClose();
+  view.trigger.focus({preventScroll:true});
+  if (!changed) return;
+  view.select.selectedIndex = option.index;
+  selectSync(view);
+  view.select.dispatchEvent(new Event('input',{bubbles:true}));
+  view.select.dispatchEvent(new Event('change',{bubbles:true}));
+}
+function selectOpen(view, atEnd = false) {
+  if (view.select.disabled) return;
+  selectClose();
+  view.options = selectOptions(view);
+  if (!view.options.length) return;
+  const menu = document.createElement('div');
+  menu.className = 'olive-select-menu';
+  menu.id = view.id;
+  menu.setAttribute('role','listbox');
+  menu.setAttribute('aria-label',view.label);
+  view.popup = menu;
+  view.options.forEach((option,i) => {
+    const row = document.createElement('div');
+    row.className = 'olive-select-option';
+    row.id = view.id + '-' + i;
+    row.setAttribute('role','option');
+    row.setAttribute('aria-selected',String(option.selected));
+    row.dataset.index = String(i);
+    if (view.stage && SC[option.value]) {
+      const dot = document.createElement('span');
+      dot.className = 'olive-stage-dot';
+      dot.style.backgroundColor = SC[option.value];
+      row.append(dot);
+    }
+    const label = document.createElement('span');
+    label.className = 'olive-option-label';
+    label.textContent = option.label;
+    row.append(label);
+    const check = document.createElement('span');
+    check.className = 'olive-option-check';
+    check.innerHTML = lineIcon(ICON.check);
+    check.setAttribute('aria-hidden','true');
+    row.append(check);
+    menu.append(row);
+  });
+  menu.addEventListener('mousedown',e => e.preventDefault());
+  menu.addEventListener('click',e => {
+    const row = e.target.closest('[role=option]');
+    if (row) selectChoose(view, Number(row.dataset.index));
+  });
+  document.body.append(menu);
+  openSelectView = view;
+  view.trigger.setAttribute('aria-expanded','true');
+  selectPosition(view);
+  const selected = view.options.findIndex(o => o.selected);
+  selectHighlight(view, selected >= 0 ? selected : atEnd ? view.options.length - 1 : 0);
+}
+function selectKey(view,e) {
+  const open = openSelectView === view;
+  if (e.key === 'Tab') { if (open) selectClose(); return; }
+  if (e.key === 'Escape' && open) { e.preventDefault(); e.stopPropagation(); selectClose(); return; }
+  if (['Enter',' ','ArrowDown','ArrowUp','Home','End'].includes(e.key)) {
+    e.preventDefault(); e.stopPropagation();
+    if (!open) { selectOpen(view,e.key==='ArrowUp'||e.key==='End'); return; }
+    if (e.key === 'Enter' || e.key === ' ') selectChoose(view,view.index);
+    else selectHighlight(view,e.key === 'Home' ? 0 : e.key === 'End' ? view.options.length-1 : view.index + (e.key==='ArrowUp' ? -1 : 1));
+  } else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    if (!open) selectOpen(view);
+    if (openSelectView !== view) return;
+    const now = Date.now();
+    view.search = now - (view.lastKey || 0) > 700 ? e.key : (view.search || '') + e.key;
+    view.lastKey = now;
+    const term = view.search.toLocaleLowerCase('ru');
+    const i = view.options.findIndex(o => o.label.trim().toLocaleLowerCase('ru').startsWith(term));
+    if (i >= 0) selectHighlight(view,i);
+    e.preventDefault(); e.stopPropagation();
+  }
+}
+function enhanceSelect(select) {
+  if (select.multiple || select.size > 1) return;
+  const previous = selectViews.get(select);
+  if (previous) { selectSync(previous); return; }
+  const stage = select.matches('[data-board-status], [data-stage-order], #mStage, #oStage');
+  const label = select.getAttribute('aria-label') || [...(select.labels?.[0]?.childNodes || [])].filter(n=>n.nodeType===3).map(n=>n.textContent).join(' ').trim() || 'Выбор значения';
+  const wrap = document.createElement('span');
+  wrap.className = 'olive-select' + (stage ? ' olive-stage-select' : '') + (select.matches('.inline') ? ' olive-select-inline' : '');
+  const trigger = document.createElement('button');
+  trigger.type = 'button';
+  trigger.className = 'olive-select-trigger';
+  trigger.setAttribute('role','combobox');
+  trigger.setAttribute('aria-haspopup','listbox');
+  trigger.setAttribute('aria-expanded','false');
+  trigger.setAttribute('aria-label',label);
+  const id = 'olive-options-' + (++selectViewCounter);
+  trigger.setAttribute('aria-controls',id);
+  if (select.hasAttribute('data-board-status')) trigger.dataset.boardStatus = '';
+  if (select.hasAttribute('data-stage-order')) trigger.dataset.stageOrder = select.dataset.stageOrder;
+  const dot = document.createElement('span');
+  dot.className = 'olive-stage-dot';
+  dot.hidden = !stage;
+  const text = document.createElement('span');
+  text.className = 'olive-select-text';
+  const arrow = document.createElement('span');
+  arrow.className = 'olive-select-arrow';
+  arrow.innerHTML = selectChevron;
+  trigger.append(dot,text,arrow);
+  const wasFocused = document.activeElement === select;
+  select.before(wrap);
+  wrap.append(select,trigger);
+  select.classList.add('olive-select-native');
+  select.tabIndex = -1;
+  select.setAttribute('aria-hidden','true');
+  const view = {select,wrap,trigger,dot,text,id,label,stage,popup:null,index:0};
+  selectViews.set(select,view);
+  selectSync(view);
+  select.addEventListener('focus',()=>trigger.focus({preventScroll:true}));
+  select.addEventListener('change',()=>selectSync(view));
+  select.addEventListener('input',()=>selectSync(view));
+  select.addEventListener('invalid',()=>{ if(!select.disabled) { trigger.setAttribute('aria-invalid','true'); trigger.focus({preventScroll:true}); } });
+  select.addEventListener('change',()=>{ if(select.validity.valid) trigger.removeAttribute('aria-invalid'); });
+  trigger.addEventListener('click',e=>{
+    e.preventDefault();e.stopPropagation();
+    if(openSelectView===view)selectClose();else selectOpen(view);
+  });
+  trigger.addEventListener('keydown',e=>selectKey(view,e));
+  trigger.addEventListener('dragstart',e=>{e.preventDefault();e.stopPropagation();});
+  if(wasFocused) trigger.focus({preventScroll:true});
+}
+function syncOliveSelects() {
+  if (openSelectView && !openSelectView.trigger.isConnected) selectClose();
+  document.querySelectorAll('#main select, #modalBg select').forEach(enhanceSelect);
+}
+let selectSyncQueued = false;
+const selectObserver = new MutationObserver(records=>{
+  if (!records.some(r => r.type==='childList' || r.target.matches?.('select,option'))) return;
+  if(selectSyncQueued)return;
+  selectSyncQueued=true;
+  queueMicrotask(()=>{ selectSyncQueued=false; syncOliveSelects(); });
+});
+selectObserver.observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['disabled','selected','hidden','required']});
+document.addEventListener('pointerdown',e=>{
+  if(openSelectView && !openSelectView.wrap.contains(e.target) && !openSelectView.popup.contains(e.target))selectClose();
+},true);
+document.addEventListener('focusin',e=>{
+  if(openSelectView && !openSelectView.wrap.contains(e.target) && !openSelectView.popup.contains(e.target))selectClose();
+});
+window.addEventListener('resize',()=>{if(openSelectView)selectPosition(openSelectView);});
+window.addEventListener('scroll',e=>{if(openSelectView && !openSelectView.popup.contains(e.target))selectPosition(openSelectView);},true);
+window.visualViewport?.addEventListener('resize',()=>{if(openSelectView)selectPosition(openSelectView);});
+
 // Visual file picker; native selection, validation and upload remain unchanged.
 function filePicker(id, accept = '', label = 'Выбрать файл') {
   return `<span class="file-picker">
