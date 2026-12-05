@@ -170,7 +170,7 @@ function openModal(html, { drawer = false, opener } = {}) {
 function closeModal({ force = false, restoreFocus = true } = {}) {
   const modal = $('modalBg');
   if (!modal) return true;
-  selectClose();
+  selectClose();calendarClose();
   if (!force && modal.beforeClose && !modal.beforeClose()) return false;
   modal.afterClose?.();
   modal.remove();
@@ -312,7 +312,7 @@ document.addEventListener('keydown', event => {
 window.addEventListener('hashchange', () => go(location.hash.slice(1)));
 function go(r) {
   if (!me) return;
-  selectClose();
+  selectClose();calendarClose();
   if (closeModal() === false) {
     history.replaceState(null, '', '#' + route);
     return;
@@ -511,9 +511,11 @@ async function home() {
         <div class="tbl-wrap"><table>${fixed.map(f => `<tr><td>${esc(f.name)}</td><td style="text-align:right"><b>${money(f.amount)}</b> в месяц</td></tr>`).join('') || '<tr><td class="muted">Не заданы</td></tr>'}</table></div>
       </div>
       <div class="card"><div class="ch"><h3>Ближайшие сроки</h3></div>
-        <div class="tbl-wrap"><table>${upcoming.map(o => `<tr>
-          <td class="${o.due_date < today() ? 'overdue' : ''}">${esc(o.due_date)}</td><td><span class="pill brand">${orderNo(o)}</span></td>
-          <td>${esc(o.product_name)}</td><td class="muted">${esc(o.buyer_name)}</td><td>${stageBadge(o.stage)}</td></tr>`).join('') || '<tr><td class="muted">Открытых заказов с датой нет</td></tr>'}</table></div>
+        <div class="deadline-list">${upcoming.map(o => `<div class="deadline-row">
+          <time class="deadline-date ${o.due_date < today() ? 'overdue' : ''}" datetime="${esc(o.due_date)}">${esc(o.due_date.split('-').reverse().join('.'))}</time>
+          <div class="deadline-info"><strong>${esc(orderNo(o))} · ${esc(o.product_name)}</strong><small>${esc(o.buyer_name)}</small></div>
+          <div class="deadline-status">${stageBadge(o.stage)}</div>
+        </div>`).join('') || '<p class="muted">Открытых заказов с датой нет</p>'}</div>
       </div>
     </div>`;
 }
@@ -1060,7 +1062,7 @@ async function deleteOrder(id) {
 function orderEditorPicker({ id, name, label, action, placeholder, options, required = false }) {
   return `<div class="editor-picker order-wide">
     <div class="editor-picker-control">
-      <label for="${id}">${label}${required ? ' <span aria-hidden="true">*</span>' : ''}
+      <label for="${id}"><span class="field-caption">${label}${required ? ' <span class="required-mark" aria-hidden="true"></span>' : ''}</span>
         <select id="${id}" name="${name}" ${required ? 'required' : ''} ${required ? `aria-describedby="${id}Error"` : ''}>
           <option value="">${placeholder}</option>${options.map(o => `<option value="${esc(o.id)}">${esc(o.label)}</option>`).join('')}
         </select>
@@ -1157,26 +1159,26 @@ async function calc() {
     <form id="newOrder" class="order-editor" novalidate>
       <div class="editor-fields">
         <section class="card editor-section" aria-labelledby="editorCustomer">
-          <h3 id="editorCustomer">Покупатель</h3>
+          <h3 id="editorCustomer" class="section-title">${lineIcon(ICON.clients)}<span>Покупатель</span></h3>
           <div class="form">
             ${contactPicker}
             <div class="editor-field">
-              <label for="cBuyer">Имя или компания <span aria-hidden="true">*</span><input id="cBuyer" name="buyer" required placeholder="Как обращаться к клиенту" aria-describedby="cBuyerError"></label>
+              <label for="cBuyer"><span class="field-caption">Имя или компания <span class="required-mark" aria-hidden="true"></span></span><input id="cBuyer" name="buyer" required placeholder="Как обращаться к клиенту" aria-describedby="cBuyerError"></label>
               <p class="editor-field-error" id="cBuyerError" hidden></p>
             </div>
             <label>Ссылка на переписку<input name="link" inputmode="url" autocomplete="off" placeholder="t.me/… или vk.com/…"></label>
           </div>
         </section>
         <section class="card editor-section" aria-labelledby="editorProduct">
-          <h3 id="editorProduct">Товар и дизайн</h3>
+          <h3 id="editorProduct" class="section-title">${lineIcon(ICON.products)}<span>Товар и дизайн</span></h3>
           <div class="form">
             ${productPicker}
             <div class="editor-field">
-              <label for="cQty">Количество товара, шт. <span aria-hidden="true">*</span><input id="cQty" name="qty" type="number" inputmode="numeric" min="1" max="2147483647" step="1" value="1" required aria-describedby="cQtyError"></label>
+              <label for="cQty"><span class="field-caption">Количество товара, шт. <span class="required-mark" aria-hidden="true"></span></span><input id="cQty" name="qty" type="number" inputmode="numeric" min="1" max="2147483647" step="1" value="1" required aria-describedby="cQtyError"></label>
               <p class="editor-field-error" id="cQtyError" hidden></p>
             </div>
             <div class="design-block editor-design">
-              <label class="editor-design-toggle"><input name="design" type="checkbox" aria-controls="cDesignFields"> Добавить дизайн</label>
+              <label class="editor-design-toggle"><input name="design" type="checkbox" aria-controls="cDesignFields"><span>Добавить дизайн</span></label>
               <div id="cDesignFields" class="editor-disclosure" aria-hidden="true" inert>
                 <div class="editor-disclosure-content">
                   <div class="editor-design-count">
@@ -1189,7 +1191,7 @@ async function calc() {
           </div>
         </section>
         <section class="card editor-section" aria-labelledby="editorDetails">
-          <h3 id="editorDetails">Срок и детали</h3>
+          <h3 id="editorDetails" class="section-title">${lineIcon(ICON.tasks)}<span>Срок и детали</span></h3>
           <div class="form">
             <div class="editor-field">
               <label>Дата сдачи<input id="cDue" name="due" type="date" aria-describedby="cDueHint cDueError"><small id="cDueHint">Можно указать после согласования с клиентом.</small></label>
@@ -1666,19 +1668,27 @@ async function toggleTask(id, done) {
 
 // ---------- товары и затраты (владелец) ----------
 function productFields(id, p) {
-  return `<div class="form">
-    <label>Название<input id="pn_${id}" value="${esc(p.name)}"></label>
-    <label>Цена продажи за шт., ₽<input id="ps_${id}" type="number" min="0.01" step="0.01" inputmode="decimal" value="${esc(p.sale_price ?? '')}"></label>
-    <label>Оплата дизайна клиентом<select id="pgm_${id}">
+  return `<div class="product-groups">
+    <section class="product-group"><h4>${lineIcon(ICON.products)}<span>Товар и цена</span></h4><div class="form product-grid">
+      <label>Название<input id="pn_${id}" value="${esc(p.name)}"></label>
+      <label>Цена продажи за шт., ₽<input id="ps_${id}" type="number" min="0.01" step="0.01" inputmode="decimal" value="${esc(p.sale_price ?? '')}"></label>
+    </div></section>
+    <section class="product-group"><h4>${lineIcon(ICON.calc)}<span>Дизайн</span></h4><div class="form product-grid">
+      <label>Оплата дизайна клиентом<select id="pgm_${id}">
       <option value="separate"${p.design_included ? '' : ' selected'}>Оплачивается отдельно</option>
       <option value="included"${p.design_included ? ' selected' : ''}>Включён в цену товара</option>
     </select></label>
-    <label>Тариф за один дизайн, ₽<input id="pg_${id}" type="number" min="0" step="0.01" inputmode="decimal" value="${esc(p.design_price ?? '')}" aria-describedby="pg_hint_${id}"><small id="pg_hint_${id}" class="muted">Начисляется менеджеру за каждый дизайн.</small></label>
-    <label>Себестоимость за шт., ₽${nf('pc_' + id, p.unit_cost)}</label>
-    <label>Доставка за шт., ₽${nf('pd_' + id, p.delivery_cost)}</label>
-    <label>Реклама, % от суммы заказа${nf('pa_' + id, p.ad_percent)}</label>
-    <label>Плата менеджера<select id="pt_${id}"><option value="fixed"${p.manager_fee_type !== 'percent' ? ' selected' : ''}>₽ за шт.</option><option value="percent"${p.manager_fee_type === 'percent' ? ' selected' : ''}>% от сделки</option></select></label>
-    <label>Значение (₽ или %)${nf('pv_' + id, p.manager_fee_value)}</label>
+      <label>Тариф за один дизайн, ₽<input id="pg_${id}" type="number" min="0" step="0.01" inputmode="decimal" value="${esc(p.design_price ?? '')}" aria-describedby="pg_hint_${id}"><small id="pg_hint_${id}" class="muted">Начисляется менеджеру за каждый дизайн.</small></label>
+    </div></section>
+    <section class="product-group"><h4>${lineIcon(ICON.finance)}<span>Себестоимость и доставка</span></h4><div class="form product-grid">
+      <label>Себестоимость за шт., ₽${nf('pc_' + id, p.unit_cost)}</label>
+      <label>Доставка за шт., ₽${nf('pd_' + id, p.delivery_cost)}</label>
+    </div></section>
+    <section class="product-group"><h4>${lineIcon(ICON.reports)}<span>Реклама и оплата менеджера</span></h4><div class="form product-grid product-grid-three">
+      <label>Реклама, % от суммы заказа${nf('pa_' + id, p.ad_percent)}</label>
+      <label>Плата менеджера<select id="pt_${id}"><option value="fixed"${p.manager_fee_type !== 'percent' ? ' selected' : ''}>₽ за шт.</option><option value="percent"${p.manager_fee_type === 'percent' ? ' selected' : ''}>% от сделки</option></select></label>
+      <label>Значение (₽ или %)${nf('pv_' + id, p.manager_fee_value)}</label>
+    </div></section>
   </div>`;
 }
 function readProductFields(id) {
@@ -1959,7 +1969,7 @@ function selectChoose(view, i) {
 }
 function selectOpen(view, atEnd = false) {
   if (view.select.disabled) return;
-  selectClose();
+  calendarClose();selectClose();
   view.options = selectOptions(view);
   if (!view.options.length) return;
   const menu = document.createElement('div');
@@ -2079,9 +2089,107 @@ function enhanceSelect(select) {
   });
   if(wasFocused) trigger.focus({preventScroll:true});
 }
+
+/* Calendar button uses the original date input, so validation and saved values stay unchanged. */
+const dateViews = new WeakMap();
+let datePopup = null;
+const calendarIcon = '<svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="6" width="16" height="15" rx="2"/><path d="M8 3v6m8-6v6M4 11h16"/></svg>';
+const dateKey = (y,m,d) => String(y).padStart(4,'0')+'-'+String(m+1).padStart(2,'0')+'-'+String(d).padStart(2,'0');
+function calendarClose(focus=false){
+  if(!datePopup)return;
+  const p=datePopup;datePopup=null;
+  p.menu.remove();p.button.setAttribute('aria-expanded','false');
+  if(focus && p.button.isConnected)p.button.focus({preventScroll:true});
+}
+function calendarPosition(){
+  const p=datePopup;if(!p)return;
+  if(!p.button.isConnected||!p.button.getClientRects().length){calendarClose();return;}
+  const rect=p.button.getBoundingClientRect(), vv=window.visualViewport;
+  const w=vv?.width||innerWidth,h=vv?.height||innerHeight,x=vv?.offsetLeft||0,y=vv?.offsetTop||0;
+  const width=Math.min(304,w-16);
+  p.menu.style.width=width+'px';
+  const below=y+h-rect.bottom-12,above=rect.top-y-12;
+  const up=below<p.menu.scrollHeight&&above>below;
+  const maxH=Math.max(80,up?above:below);
+  p.menu.style.maxHeight=maxH+'px';
+  const height=Math.min(p.menu.scrollHeight,maxH);
+  p.menu.style.left=Math.max(x+8,Math.min(rect.right-width,x+w-width-8))+'px';
+  p.menu.style.top=(up?Math.max(y+8,rect.top-height-6):rect.bottom+6)+'px';
+}
+function calendarCommit(p,key){
+  const field=p.field;
+  const value=field.type==='datetime-local'?key+'T'+(p.time||'00:00'):key;
+  calendarClose(true);
+  if(field.value!==value){field.value=value;field.dispatchEvent(new Event('input',{bubbles:true}));field.dispatchEvent(new Event('change',{bubbles:true}));}
+}
+function calendarRender(p){
+  const monthTitle=new Intl.DateTimeFormat('ru-RU',{month:'long',year:'numeric'}).format(new Date(p.year,p.month,1));
+  p.menu.replaceChildren();
+  const header=document.createElement('div');header.className='olive-calendar-head';
+  const nav=(step,icon,label)=>{
+    const b=document.createElement('button');b.type='button';b.className='olive-calendar-nav';b.innerHTML=lineIcon(icon);b.setAttribute('aria-label',label);
+    b.addEventListener('click',()=>{const d=new Date(p.year,p.month+step,1);p.year=d.getFullYear();p.month=d.getMonth();calendarRender(p);p.menu.querySelector(step<0?'.olive-calendar-prev':'.olive-calendar-next')?.focus();});
+    b.classList.add(step<0?'olive-calendar-prev':'olive-calendar-next');return b;
+  };
+  const title=document.createElement('strong');title.textContent=monthTitle;
+  header.append(nav(-1,ICON.previous,'Предыдущий месяц'),title,nav(1,ICON.next,'Следующий месяц'));p.menu.append(header);
+  const grid=document.createElement('div');grid.className='olive-calendar-grid';
+  for(const name of ['Пн','Вт','Ср','Чт','Пт','Сб','Вс']){const el=document.createElement('span');el.className='olive-calendar-weekday';el.textContent=name;grid.append(el);}
+  const offset=(new Date(p.year,p.month,1).getDay()+6)%7;
+  const count=new Date(p.year,p.month+1,0).getDate();
+  const now=new Date(), nowKey=dateKey(now.getFullYear(),now.getMonth(),now.getDate());
+  for(let i=0;i<offset;i++){const blank=document.createElement('span');blank.setAttribute('aria-hidden','true');grid.append(blank);}
+  for(let d=1;d<=count;d++){
+    const key=dateKey(p.year,p.month,d),b=document.createElement('button');
+    b.type='button';b.className='olive-calendar-day';b.textContent=String(d);b.dataset.key=key;
+    b.setAttribute('aria-label',new Intl.DateTimeFormat('ru-RU',{day:'numeric',month:'long',year:'numeric'}).format(new Date(p.year,p.month,d)));
+    b.setAttribute('aria-pressed',String(key===p.key));if(key===nowKey)b.classList.add('is-today');
+    b.disabled=Boolean((p.field.min&&key<p.field.min.slice(0,10))||(p.field.max&&key>p.field.max.slice(0,10)));
+    b.addEventListener('click',()=>{p.key=key;if(p.field.type==='date')calendarCommit(p,key);else{grid.querySelectorAll('button').forEach(day=>day.setAttribute('aria-pressed',String(day.dataset.key===key)));}});
+    grid.append(b);
+  }
+  p.menu.append(grid);
+  if(p.field.type==='datetime-local'){
+    const footer=document.createElement('div');footer.className='olive-calendar-footer';
+    const label=document.createElement('label');label.textContent='Время';
+    const time=document.createElement('input');time.type='time';time.value=p.time;time.addEventListener('input',()=>{p.time=time.value;});label.append(time);
+    const apply=document.createElement('button');apply.type='button';apply.className='olive-calendar-apply';apply.textContent='Готово';apply.addEventListener('click',()=>{if(time.validity.valid&&time.value){calendarCommit(p,p.key);}});
+    footer.append(label,apply);p.menu.append(footer);
+  }
+  calendarPosition();
+}
+function calendarOpen(field,button){
+  if(field.disabled||field.readOnly)return;
+  if(datePopup?.field===field){calendarClose(true);return;}
+  calendarClose();selectClose();
+  const now=new Date(),key=field.value.slice(0,10)||dateKey(now.getFullYear(),now.getMonth(),now.getDate());
+  const [year,month]=key.split('-').map(Number);
+  const menu=document.createElement('div');menu.className='olive-calendar';menu.setAttribute('role','dialog');menu.setAttribute('aria-label','Выбор даты');
+  datePopup={field,button,menu,key,year,month:month-1,time:field.value.slice(11,16)||'00:00'};
+  document.body.append(menu);button.setAttribute('aria-expanded','true');calendarRender(datePopup);
+  (menu.querySelector('[aria-pressed=true]:not(:disabled)')||menu.querySelector('button:not(:disabled)'))?.focus({preventScroll:true});
+}
+function enhanceDate(field){
+  if(dateViews.has(field)){const b=dateViews.get(field);b.disabled=field.disabled||field.readOnly;return;}
+  const wrap=document.createElement('span');wrap.className='olive-date';
+  const button=document.createElement('button');button.type='button';button.className='olive-date-button';
+  button.innerHTML=calendarIcon;button.setAttribute('aria-label','Открыть календарь');button.setAttribute('aria-haspopup','dialog');button.setAttribute('aria-expanded','false');
+  button.disabled=field.disabled||field.readOnly;
+  field.before(wrap);wrap.append(field,button);field.classList.add('olive-date-input');dateViews.set(field,button);
+  button.addEventListener('click',e=>{e.preventDefault();e.stopPropagation();calendarOpen(field,button);});
+}
+document.addEventListener('pointerdown',e=>{if(datePopup&&!datePopup.menu.contains(e.target)&&!datePopup.button.contains(e.target))calendarClose();},true);
+document.addEventListener('keydown',e=>{if(datePopup&&e.key==='Escape'){e.preventDefault();e.stopImmediatePropagation();calendarClose(true);}},true);
+document.addEventListener('focusin',e=>{if(datePopup&&!datePopup.menu.contains(e.target)&&!datePopup.button.contains(e.target))calendarClose();});
+window.addEventListener('resize',calendarPosition);
+window.addEventListener('scroll',e=>{if(datePopup&&(!(e.target instanceof Node)||!datePopup.menu.contains(e.target)))calendarPosition();},true);
+window.visualViewport?.addEventListener('resize',calendarPosition);
+
 function syncOliveSelects() {
   if (openSelectView && !openSelectView.trigger.isConnected) selectClose();
   document.querySelectorAll('#main select, #modalBg select').forEach(enhanceSelect);
+  document.querySelectorAll('#main input[type=date],#main input[type=datetime-local],#modalBg input[type=date],#modalBg input[type=datetime-local]').forEach(enhanceDate);
+  if(datePopup && !datePopup.button.isConnected)calendarClose();
 }
 let selectSyncQueued = false;
 const selectObserver = new MutationObserver(records=>{
@@ -2104,8 +2212,8 @@ window.visualViewport?.addEventListener('resize',()=>{if(openSelectView)selectPo
 // Visual file picker; native selection, validation and upload remain unchanged.
 function filePicker(id, accept = '', label = 'Выбрать файл') {
   return `<span class="file-picker">
-    <span class="file-picker-action" aria-hidden="true">${lineIcon(ICON.upload)}<span>Выбрать файл</span></span>
     <span class="file-picker-name" aria-live="polite">Файл не выбран</span>
+    <span class="file-picker-action" aria-hidden="true">${lineIcon(ICON.upload)}<span>Выбрать файл</span></span>
     <input type="file" id="${esc(id)}" ${accept ? `accept="${esc(accept)}"` : ''} aria-label="${esc(label)}" onchange="updateFilePicker(this)">
   </span>`;
 }
