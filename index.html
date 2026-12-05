@@ -611,13 +611,27 @@ table td:last-child{text-align:right}
 .kcard .mgr{font-size:13px}
 .kcard select{border-radius:10px;min-height:38px}
 
-/* калькулятор: поля слева, зона расчёта справа */
-@media (min-width:1024px){
-  .card:has(> #preview){display:grid;grid-template-columns:minmax(0,1fr) 340px;column-gap:28px;align-items:start}
-  .card:has(> #preview) > .form{grid-column:1;grid-row:1}
-  .card:has(> #preview) > .row-end{grid-column:1;grid-row:2}
-  .card:has(> #preview) > #preview{grid-column:2;grid-row:1 / span 2;margin-top:0;background:var(--bg)}
-}
+/* Оформление заказа */
+.order-action{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:10px 16px;border-radius:12px;background:var(--brand-btn);color:white;text-decoration:none;font-weight:700;white-space:nowrap}
+.order-action:hover{background:var(--brand-d);color:white}
+.order-editor{display:grid;grid-template-columns:minmax(0,1fr) minmax(250px,320px);gap:20px;align-items:start}
+.order-editor h3{margin:0 0 16px}
+.order-editor .form>label{display:block;min-width:0}
+.order-editor .form>label :is(input,select,textarea){display:block;width:100%;margin-top:6px}
+.order-editor small{display:block;margin-top:6px;color:var(--ink2);font-weight:400}
+.order-editor .order-wide,.design-block{grid-column:1 / -1}
+.design-block{padding:12px 14px;border:1px solid var(--line);border-radius:12px}
+.design-block .design-toggle{display:flex;align-items:center;gap:8px;cursor:pointer}
+.design-toggle input[type=checkbox]{width:18px;height:18px;min-height:0;margin:0;accent-color:var(--brand-btn)}
+.design-fields{margin-top:10px}
+.design-fields[hidden]{display:none}
+.order-summary{position:sticky;top:16px;background:#f6f8ef}
+.order-summary button{margin-top:16px;width:100%}
+.order-summary button:disabled{cursor:wait;opacity:.65}
+.order-total{display:grid;gap:3px;padding:14px 16px;background:var(--brand-soft);border-radius:12px;color:var(--brand-d)}
+.order-total strong{font:800 clamp(26px,3vw,36px)/1.2 Manrope,Inter,sans-serif;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+@media(max-width:900px){.order-editor{grid-template-columns:minmax(0,1fr);gap:0}.order-summary{position:static}}
+@media(max-width:520px){.order-editor .form{grid-template-columns:minmax(0,1fr)}}
 .calc-box{background:var(--bg);border:1px solid var(--line);border-radius:var(--r);padding:8px 18px;margin-top:18px}
 .kv{font-size:14px;padding:11px 0;border-bottom:1px solid var(--line2)}
 .kv b{min-width:9ch;text-align:right;font-variant-numeric:tabular-nums;animation:numIn .4s var(--ease) both}
@@ -765,6 +779,6 @@ h2,.crumb,.card h3,.stat .lbl{overflow-wrap:anywhere}
 </div>
 
 <script src="config.js?v=7873355092"></script>
-<script src="app.js?v=7873355092"></script>
+<script src="app.js?v=20261205-order-pricing"></script>
 </body>
 </html>
