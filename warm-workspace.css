@@ -302,3 +302,13 @@ body{background:var(--bg);color:var(--ink);font-family:Inter,system-ui,-apple-sy
  #main .order-editor .editor-summary button[type=submit]{font-size:12px}
 }
 @media(prefers-reduced-motion:reduce){.olive-calendar,.olive-calendar button,.olive-date,.olive-date button{animation:none!important;transition:none!important}}
+
+/* Search controls: reserve a permanent 40px icon gutter, independent of global input padding. */
+#main :is(.board-search,.orders-search) {position:relative;min-width:0;}
+#main :is(.board-search,.orders-search)>svg {
+ position:absolute;inset-inline-start:13px;top:50%;width:18px;height:18px;
+ transform:translateY(-50%);pointer-events:none;z-index:1;flex:none;
+}
+#main :is(.board-search,.orders-search)>input[type=search] {
+ width:100%;min-width:0;padding-inline-start:40px;padding-inline-end:12px;
+}
