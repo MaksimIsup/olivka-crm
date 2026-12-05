@@ -1890,6 +1890,7 @@ function selectClose() {
   openSelectView = null;
   view.trigger.setAttribute('aria-expanded', 'false');
   view.trigger.removeAttribute('aria-activedescendant');
+  view.trigger.removeAttribute('aria-controls');
   view.popup.remove();
   view.popup = null;
 }
@@ -1901,11 +1902,11 @@ function selectPosition(view) {
   const width = vv?.width || window.innerWidth, height = vv?.height || window.innerHeight;
   const bottomEdge = topEdge + height, rightEdge = leftEdge + width;
   const below = bottomEdge - r.bottom - 12, above = r.top - topEdge - 12;
+  const w = Math.min(Math.max(r.width, 220), width - 16);
+  view.popup.style.width = w + 'px';
   const desired = Math.min(320, view.popup.scrollHeight + 2);
   const up = below < desired && above > below;
   const maxHeight = Math.max(44, Math.min(320, up ? above : below));
-  const w = Math.min(Math.max(r.width, 220), width - 16);
-  view.popup.style.width = w + 'px';
   view.popup.style.maxHeight = maxHeight + 'px';
   view.popup.style.left = Math.max(leftEdge + 8, Math.min(r.left, rightEdge - w - 8)) + 'px';
   const h = Math.min(view.popup.scrollHeight + 2, maxHeight);
@@ -1918,6 +1919,8 @@ function selectSync(view) {
   const value = select.value;
   const label = option?.label || option?.textContent || 'Выберите';
   if (text.textContent !== label) { text.textContent = label; trigger.title = label; }
+  const accessibleName = view.label + ': ' + label;
+  if (trigger.getAttribute('aria-label') !== accessibleName) trigger.setAttribute('aria-label', accessibleName);
   trigger.disabled = select.disabled;
   const required = String(select.required);
   if (trigger.getAttribute('aria-required') !== required) trigger.setAttribute('aria-required', required);
@@ -1997,6 +2000,7 @@ function selectOpen(view, atEnd = false) {
   document.body.append(menu);
   openSelectView = view;
   view.trigger.setAttribute('aria-expanded','true');
+  view.trigger.setAttribute('aria-controls',view.id);
   selectPosition(view);
   const selected = view.options.findIndex(o => o.selected);
   selectHighlight(view, selected >= 0 ? selected : atEnd ? view.options.length - 1 : 0);
@@ -2038,7 +2042,6 @@ function enhanceSelect(select) {
   trigger.setAttribute('aria-expanded','false');
   trigger.setAttribute('aria-label',label);
   const id = 'olive-options-' + (++selectViewCounter);
-  trigger.setAttribute('aria-controls',id);
   if (select.hasAttribute('data-board-status')) trigger.dataset.boardStatus = '';
   if (select.hasAttribute('data-stage-order')) trigger.dataset.stageOrder = select.dataset.stageOrder;
   const dot = document.createElement('span');
@@ -2070,6 +2073,10 @@ function enhanceSelect(select) {
   });
   trigger.addEventListener('keydown',e=>selectKey(view,e));
   trigger.addEventListener('dragstart',e=>{e.preventDefault();e.stopPropagation();});
+  for(const fieldLabel of select.labels || []) fieldLabel.addEventListener('click',e=>{
+    if(wrap.contains(e.target) || e.target.closest?.('button,input,select,textarea,a'))return;
+    e.preventDefault(); trigger.focus({preventScroll:true});
+  });
   if(wasFocused) trigger.focus({preventScroll:true});
 }
 function syncOliveSelects() {
@@ -2091,7 +2098,7 @@ document.addEventListener('focusin',e=>{
   if(openSelectView && !openSelectView.wrap.contains(e.target) && !openSelectView.popup.contains(e.target))selectClose();
 });
 window.addEventListener('resize',()=>{if(openSelectView)selectPosition(openSelectView);});
-window.addEventListener('scroll',e=>{if(openSelectView && !openSelectView.popup.contains(e.target))selectPosition(openSelectView);},true);
+window.addEventListener('scroll',e=>{if(openSelectView && (!(e.target instanceof Node) || !openSelectView.popup.contains(e.target)))selectPosition(openSelectView);},true);
 window.visualViewport?.addEventListener('resize',()=>{if(openSelectView)selectPosition(openSelectView);});
 
 // Visual file picker; native selection, validation and upload remain unchanged.
