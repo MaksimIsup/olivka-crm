@@ -40,6 +40,7 @@ let taskCache = [];
 let orderCache = [], contactCache = [], teamCache = [], notes = [], seenIds = null, notesOpen = false, pollTimer = null;
 let taskFilter = 'mine';
 let funnelMine = false, funnelQ = '', clientQ = '', orderQ = '', orderStage = '';
+let orderScope = 'all', createdOrder = null;
 let session = JSON.parse(localStorage.getItem(SESSION_KEY) || 'null');
 let me = null;
 let route = 'home';
@@ -83,7 +84,11 @@ document.addEventListener('focusout', e => {
 document.addEventListener('click', e => {
   if (notesOpen && !e.target.closest('.bell-wrap')) { notesOpen = false; $('notesPanel').hidden = true; }
 });
-document.addEventListener('keydown', e => { if (e.key === 'Escape') closeModal(); });
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Escape' || !$('modalBg')) return;
+  e.preventDefault();
+  closeModal();
+});
 document.addEventListener('visibilitychange', () => { if (!document.hidden && me) loadNotes(); });
 
 function copyField(id) {
@@ -112,15 +117,54 @@ function toast(msg, bad) {
 }
 
 // ---------- модальное окно карточки ----------
-function openModal(html) {
-  closeModal();
+function openModal(html, { drawer = false, opener } = {}) {
+  const returnFocus = opener || $('modalBg')?.returnFocus || document.activeElement;
+  if (!closeModal({ restoreFocus: false })) return null;
+
   const bg = document.createElement('div');
-  bg.className = 'modal-bg'; bg.id = 'modalBg';
-  bg.innerHTML = '<div class="modal" role="dialog">' + html + '</div>';
+  bg.className = drawer ? 'modal-bg order-drawer-backdrop' : 'modal-bg';
+  bg.id = 'modalBg';
+  bg.innerHTML = drawer
+    ? '<div class="order-drawer" role="dialog" aria-modal="true" aria-labelledby="orderDrawerTitle">' + html + '</div>'
+    : '<div class="modal" role="dialog">' + html + '</div>';
   bg.addEventListener('mousedown', e => { if (e.target === bg) closeModal(); });
   document.body.appendChild(bg);
+
+  if (drawer) {
+    bg.returnFocus = returnFocus;
+    $('app').inert = true;
+    document.body.classList.add('order-drawer-open');
+    const panel = bg.firstElementChild;
+    panel.addEventListener('keydown', e => {
+      if (e.key !== 'Tab') return;
+      const focusable = [...panel.querySelectorAll('button, input, select, textarea, a[href]')]
+        .filter(el => !el.disabled && el.tabIndex >= 0 && el.getClientRects().length && !el.closest('[inert]'));
+      const first = focusable[0];
+      const last = focusable.at(-1);
+      if (!first) { e.preventDefault(); return; }
+      if ((e.shiftKey && (document.activeElement === first || !focusable.includes(document.activeElement))) ||
+          (!e.shiftKey && document.activeElement === last)) {
+        e.preventDefault();
+        (e.shiftKey ? last : first).focus();
+      }
+    });
+    $('orderDrawerTitle').focus({ preventScroll: true });
+  }
+  return bg;
 }
-function closeModal() { const m = $('modalBg'); if (m) m.remove(); }
+function closeModal({ force = false, restoreFocus = true } = {}) {
+  const modal = $('modalBg');
+  if (!modal) return true;
+  if (!force && modal.beforeClose && !modal.beforeClose()) return false;
+  modal.afterClose?.();
+  modal.remove();
+  if (modal.classList.contains('order-drawer-backdrop')) {
+    $('app').inert = false;
+    document.body.classList.remove('order-drawer-open');
+    if (restoreFocus && modal.returnFocus?.isConnected) modal.returnFocus.focus({ preventScroll: true });
+  }
+  return true;
+}
 
 function saveSession(s) {
   session = s;
@@ -204,40 +248,89 @@ async function start() {
 
 // ---------- навигация ----------
 const canSee = s => s[2] === 'both' || s[2] === me.role;
+const compactSidebar = window.matchMedia('(max-width: 1023px)');
+let menuTrigger = null;
+const lineIcon = path => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${path}"/></svg>`;
 function buildNav() {
   $('nav').innerHTML = GROUPS.map(([g, items]) => {
     const vis = items.filter(canSee);
     if (!vis.length) return '';
     return `<div class="grp">${g}</div>` + vis.map(([k, l]) =>
-      `<a href="#${k}" data-r="${k}"><svg viewBox="0 0 24 24"><path d="${ICON[k]}"/></svg><span>${l}</span></a>`).join('');
+      `<a href="#${k}" data-r="${k}">${lineIcon(ICON[k])}<span>${l}</span></a>`).join('');
   }).join('');
+  $('mobileNav').innerHTML = [
+    ['orders', 'Заказы', ICON.orders],
+    ['calc', 'Новый', 'M12 5v14M5 12h14'],
+    ['tasks', 'Задачи', ICON.tasks]
+  ].map(([key, label, icon]) => `<a href="#${key}" data-r="${key}">${lineIcon(icon)}<span>${label}</span></a>`).join('') +
+    `<button id="mobileMore" type="button" aria-controls="appSidebar" aria-expanded="false" onclick="toggleMenu()">${lineIcon('M4 12h.01M12 12h.01M20 12h.01')}<span>Ещё</span></button>`;
+  syncMenu(false);
 }
-// мобильное меню: выезжающая панель из кнопки «Меню» в шапке
-function toggleMenu() { document.body.classList.toggle('menu-open'); }
-function closeMenu() { document.body.classList.remove('menu-open'); }
-function highlightMobile() { closeMenu(); }
+function syncMenu(open) {
+  document.body.classList.toggle('menu-open', open);
+  $('appSidebar').inert = compactSidebar.matches && !open;
+  $('appContent').inert = open;
+  $('mobileNav').inert = open;
+  $('mobileMore')?.setAttribute('aria-expanded', String(open));
+  $('menuBtn')?.setAttribute('aria-expanded', String(open));
+}
+function toggleMenu() {
+  if (document.body.classList.contains('menu-open')) {
+    closeMenu();
+    return;
+  }
+  menuTrigger = document.activeElement;
+  syncMenu(true);
+  $('closeSidebar').focus();
+}
+function closeMenu(restoreFocus = true) {
+  const wasOpen = document.body.classList.contains('menu-open');
+  syncMenu(false);
+  if (wasOpen && restoreFocus) menuTrigger?.focus({ preventScroll: true });
+  menuTrigger = null;
+}
+compactSidebar.addEventListener('change', () => closeMenu(false));
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && document.body.classList.contains('menu-open')) closeMenu();
+});
 window.addEventListener('hashchange', () => go(location.hash.slice(1)));
 function go(r) {
   if (!me) return;
-  closeMenu();
+  if (closeModal() === false) {
+    history.replaceState(null, '', '#' + route);
+    return;
+  }
+  closeMenu(false);
   const s = ALL_SECTIONS.find(x => x[0] === r);
   if (!s || !canSee(s)) r = me.role === 'owner' ? 'home' : 'funnel';
+  const pageChanged = route !== r;
   route = r;
   const cur = ALL_SECTIONS.find(x => x[0] === r);
   $('crumb').textContent = cur ? cur[1] : '';
-  document.querySelectorAll('#nav a').forEach(a => a.classList.toggle('on', a.dataset.r === r));
-  highlightMobile();
-  closeModal();
+  document.querySelectorAll('#nav a, #mobileNav a').forEach(a => {
+    const active = a.dataset.r === r;
+    a.classList.toggle('on', active);
+    if (active) a.setAttribute('aria-current', 'page');
+    else a.removeAttribute('aria-current');
+  });
   const fn = { home, funnel, calc, orders, clients, tasks, docs, products, finance, reports, io, settings }[r];
-  $('main').innerHTML = '<p class="muted">Загрузка…</p>';
-  Promise.resolve().then(fn).then(markCards).catch(err => { $('main').innerHTML = `<div class="card"><p class="err">${esc(err.message)}</p></div>`; });
+  const main = $('main');
+  main.dataset.route = r;
+  main.innerHTML = '<div class="workspace-loading" role="status"><span></span> Загрузка…</div>';
+  if (pageChanged) {
+    window.scrollTo(0, 0);
+    main.focus({ preventScroll: true });
+  }
+  Promise.resolve().then(fn).then(markCards).catch(err => {
+    if (route === r) main.innerHTML = `<div class="card"><p class="err" role="alert">${esc(err.message)}</p><button class="ghost" onclick="rerender()">Повторить</button></div>`;
+  });
 }
 function rerender() { go(route); }
 // на телефоне таблицы с 3+ колонками показываем карточками (см. CSS m-cards)
 function markCards() {
   document.querySelectorAll('#main table').forEach(t => {
     const cols = t.querySelectorAll('thead th').length || (t.rows[0] ? t.rows[0].cells.length : 0);
-    if (cols >= 3 && !t.classList.contains('m-tasks')) t.classList.add('m-cards');
+    if (cols >= 3 && !t.matches('.m-tasks, .orders-table')) t.classList.add('m-cards');
   });
 }
 
@@ -320,7 +413,31 @@ function orderCostsHtml(eco) {
     <div class="kv"><span>Менеджеру за дизайн</span><b>− ${money(eco.designPay)}</b></div>
     <div class="kv total"><span>Прибыль по заказу</span><b style="color:${eco.profit < 0 ? 'var(--bad)' : 'var(--good)'}">${money(eco.profit)}</b></div>`;
 }
-const newOrderLink = '<a class="order-action" href="#calc">＋ Новый заказ</a>';
+const newOrderLink = `<a class="order-action" href="#calc">${lineIcon('M12 5v14M5 12h14')}<span>Новый заказ</span></a>`;
+const dateForOrder = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'short' });
+const pluralRu = new Intl.PluralRules('ru-RU');
+const dayMs = 86400000;
+function orderDateKey(value = new Date()) {
+  const pad = n => String(n).padStart(2, '0');
+  return `${value.getFullYear()}-${pad(value.getMonth() + 1)}-${pad(value.getDate())}`;
+}
+function orderDeadline(order) {
+  const iso = order.due_date || '';
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return { date: 'Без срока', label: '', tone: '' };
+  const date = new Date(iso + 'T12:00:00');
+  const current = new Date();
+  const day = dateForOrder.format(date) + (date.getFullYear() === current.getFullYear() ? '' : ' ' + date.getFullYear());
+  if (order.stage === DONE || order.stage === 'cancelled') return { date: day, label: '', tone: '' };
+  const delta = Math.round((Date.parse(iso) - Date.parse(orderDateKey(current))) / dayMs);
+  if (delta < 0) {
+    const lateDays = -delta;
+    const unit = { one: 'день', few: 'дня', many: 'дней' }[pluralRu.select(lateDays)] || 'дней';
+    return { date: day, label: `Просрочено на ${lateDays} ${unit}`, tone: 'late' };
+  }
+  if (delta === 0) return { date: day, label: 'Сегодня', tone: 'soon' };
+  if (delta === 1) return { date: day, label: 'Завтра', tone: 'soon' };
+  return { date: day, label: '', tone: '' };
+}
 const designCountField = (id, count) => `<label>Количество дизайнов<input id="${id}" type="number" step="1" min="1" max="2147483647" inputmode="numeric" value="${esc(count || 1)}"></label>`;
 function bindDesignToggle(toggle, fields, qty, onChange) {
   const sync = () => {
@@ -394,168 +511,512 @@ async function home() {
 }
 
 // ---------- воронка ----------
+const BOARD_COMPACT = '(max-width: 1180px)';
+const boardStageOrder = new Map(STAGES.map(([key], index) => [key, index]));
+const boardStageShort = { new: 'Новые', layout: 'Макет', print: 'Печать', fill: 'Заливка', ship: 'Отправка' };
+const pendingStageUpdates = new Set();
+let boardStage = null;
+let draggedBoardOrder = null;
+
 async function funnel() {
-  const [orders, contacts] = await Promise.all([q('orders', 'select=*&order=due_date.asc.nullslast'), q('contacts', 'select=id,name')]);
-  orderCache = orders; contactCache = contacts;
+  const [orders, contacts] = await Promise.all([
+    q('orders', 'select=*&order=due_date.asc.nullslast,created_at.desc'),
+    q('contacts', 'select=id,name')
+  ]);
+  if (route !== 'funnel') return;
+  orderCache = orders;
+  contactCache = contacts;
   $('main').innerHTML = `<div class="ph"><div><h2>Воронка продаж</h2><p>Заказы по этапам производства</p></div>${newOrderLink}</div>
-    <div class="card flush" style="margin-bottom:14px"><div class="toolbar">
-      <input id="fSearch" placeholder="Поиск: товар, покупатель, номер" value="${esc(funnelQ)}" oninput="funnelQ=this.value;paintBoard()" style="max-width:340px">
-      <div class="seg">
-        <button class="${funnelMine ? '' : 'on'}" onclick="funnelMine=false;rerender()">Все заказы</button>
-        <button class="${funnelMine ? 'on' : ''}" onclick="funnelMine=true;rerender()">Мои</button>
+    <div class="board-tools">
+      <label class="board-search" for="fSearch">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.3"/><path d="m15.4 15.4 4.1 4.1"/></svg>
+        <input id="fSearch" type="search" aria-label="Поиск заказов" placeholder="Номер, товар или покупатель" value="${esc(funnelQ)}">
+      </label>
+      <div class="seg" role="group" aria-label="Заказы по ответственному">
+        <button type="button" class="${funnelMine ? '' : 'on'}" aria-pressed="${!funnelMine}" data-funnel-mine="false">Все заказы</button>
+        <button type="button" class="${funnelMine ? 'on' : ''}" aria-pressed="${funnelMine}" data-funnel-mine="true">Мои</button>
       </div>
-    </div></div>
-    <div id="board"></div>`;
+    </div>
+    <div id="board" class="production-board"></div>`;
+
+  $('fSearch').addEventListener('input', event => {
+    funnelQ = event.target.value;
+    paintBoard({ selectMatchingStage: true });
+  });
+  const mineButtons = $('main').querySelectorAll('[data-funnel-mine]');
+  mineButtons.forEach(button => button.addEventListener('click', () => {
+    funnelMine = button.dataset.funnelMine === 'true';
+    mineButtons.forEach(candidate => {
+      const active = candidate === button;
+      candidate.classList.toggle('on', active);
+      candidate.setAttribute('aria-pressed', String(active));
+    });
+    paintBoard({ selectMatchingStage: true });
+  }));
+  bindBoard($('board'));
   paintBoard();
 }
+
 function filteredOrders() {
-  const s = (funnelQ || '').trim().toLowerCase();
-  return orderCache.filter(o => (!funnelMine || o.manager_id === me.user_id) &&
-    (!s || [o.product_name, o.buyer_name, orderNo(o)].some(v => String(v || '').toLowerCase().includes(s))));
+  const query = funnelQ.trim().toLocaleLowerCase('ru-RU');
+  const orderNumber = query.replace(/^[№#]\s*/, '');
+  return orderCache.filter(order => boardStageOrder.has(order.stage)
+    && (!funnelMine || order.manager_id === me.user_id)
+    && (!query || [order.product_name, order.buyer_name].some(value =>
+      String(value || '').toLocaleLowerCase('ru-RU').includes(query))
+      || (orderNumber && String(order.order_no ?? '').includes(orderNumber))))
+    .sort((a, b) => boardStageOrder.get(a.stage) - boardStageOrder.get(b.stage)
+      || (a.due_date || '9999-12-31').localeCompare(b.due_date || '9999-12-31')
+      || (b.created_at || '').localeCompare(a.created_at || '')
+      || num(b.order_no) - num(a.order_no));
 }
-function cardHtml(o) {
-  const od = o.due_date && o.due_date < today() && o.stage !== DONE;
-  return `<div class="kcard" style="--sc:${SC[o.stage]}" draggable="true" ondragstart="event.dataTransfer.setData('text/plain','${o.id}');this.classList.add('dragging')" ondragend="this.classList.remove('dragging')" onclick="if(!event.target.closest('select'))openOrder('${o.id}')">
-    <div class="top"><span class="pill brand">${orderNo(o)}</span><span class="${od ? 'overdue' : ''}">${o.due_date ? esc(o.due_date) : 'без срока'}</span></div>
-    <div class="ttl">${esc(o.product_name || 'Без названия')} × ${o.qty}</div>
-    <div class="who">${esc(o.buyer_name || '—')}</div>
-    <div class="foot"><span class="amt">${money(orderSum(o))}</span>
-      <select onchange="setStage('${o.id}',this.value)">${ALL_STAGES.map(([k, l]) => `<option value="${k}"${k === o.stage ? ' selected' : ''}>${l}</option>`).join('')}</select></div>
-    <div class="mgr">Менеджер: ${esc(teamName(o.manager_id))}</div>
+
+function boardVisibleOrders() {
+  const orders = filteredOrders();
+  return matchMedia(BOARD_COMPACT).matches
+    ? orders.filter(order => order.stage === boardStage)
+    : orders;
+}
+
+function boardCardHtml(order) {
+  const { date, label, tone } = orderDeadline(order);
+  const number = orderNo(order);
+  const title = order.product_name || 'Без названия';
+  const dateText = order.due_date ? date : '';
+  const deadlineLabel = label && label !== dateText ? label : '';
+  return `<article class="board-order-card" id="board-order-${esc(order.id)}" data-board-order="${esc(order.id)}" draggable="true"${pendingStageUpdates.has(order.id) ? ' aria-busy="true"' : ''}>
+    <button class="board-order-open" id="board-open-${esc(order.id)}" type="button" data-open-board-order>
+      <span class="board-visually-hidden">Открыть заказ</span>
+      <span class="board-card-top"><span class="board-number">${esc(number)}</span>
+        ${dateText ? `<time class="board-due ${esc(tone)}" datetime="${esc(order.due_date)}">${esc(dateText)}</time>` : `<span class="board-due">${esc(deadlineLabel || 'Без срока')}</span>`}</span>
+      ${dateText && tone && deadlineLabel ? `<span class="board-deadline ${esc(tone)}">${esc(deadlineLabel)}</span>` : ''}
+      <span class="board-order-title">${esc(title)} <span class="board-order-quantity">× ${esc(order.qty)}</span></span>
+      <span class="board-buyer">${esc(order.buyer_name || 'Покупатель не указан')}</span>
+      <span class="board-card-bottom"><strong>${money(orderSum(order))}</strong><span class="board-manager" title="${esc(teamName(order.manager_id))}">${esc(teamName(order.manager_id))}</span></span>
+    </button>
+    <select class="board-order-status" aria-label="Этап заказа ${esc(number)}" data-board-status>
+      ${ALL_STAGES.map(([key, text]) => `<option value="${key}"${key === order.stage ? ' selected' : ''}>${text}</option>`).join('')}
+    </select>
+  </article>`;
+}
+
+function boardHtml(orders) {
+  const stages = STAGES.map(([key, label, color]) => ({
+    key, label, color, orders: orders.filter(order => order.stage === key)
+  }));
+  const filtered = funnelMine || Boolean(funnelQ.trim());
+  return `<div class="board-stages" role="group" aria-label="Этапы производства">
+    ${stages.map(({ key, label, color, orders }) => `<button type="button" data-board-stage="${key}" aria-label="${label}, заказов: ${orders.length}"
+      aria-pressed="${key === boardStage}" style="--board-stage-color:${color}"><span>${boardStageShort[key]}</span><b>${orders.length}</b></button>`).join('')}
+  </div>
+  <div class="board-columns">
+    ${stages.map(({ key, label, color, orders }) => `<section class="board-column" data-board-column="${key}" data-selected="${key === boardStage}"
+      style="--board-stage-color:${color}" aria-labelledby="board-title-${key}">
+      <header class="board-column-head">
+        <div class="board-column-label"><h3 id="board-title-${key}">${label}</h3><span class="board-column-count" aria-label="Заказов: ${orders.length}">${orders.length}</span></div>
+        <span class="board-column-total">${money(orders.reduce((sum, order) => sum + orderSum(order), 0))}</span>
+      </header>
+      <div class="board-column-orders">
+        ${orders.map(boardCardHtml).join('') || `<p class="board-empty">${filtered ? 'Нет заказов по фильтру' : 'Нет заказов'}</p>`}
+      </div>
+    </section>`).join('')}
   </div>`;
 }
-function boardHtml() {
-  const rows = filteredOrders();
-  return `<div class="kanban">${STAGES.map(([k, label, color]) => {
-    const list = rows.filter(o => o.stage === k);
-    const sum = list.reduce((s, o) => s + orderSum(o), 0);
-    return `<div class="col" style="--sc:${color}" ondragover="event.preventDefault();this.classList.add('over')" ondragleave="this.classList.remove('over')" ondrop="dropOn(event,'${k}')">
-      <div class="col-head"><span class="t">${label}</span><span class="pill">${list.length}</span></div>
-      <div class="sum">${money(sum)}</div>
-      ${list.map(cardHtml).join('') || '<div class="drop">Перетащите сюда</div>'}
-    </div>`;
-  }).join('')}</div>`;
+
+function switchBoardStage(board, stage) {
+  boardStage = stage;
+  board.querySelectorAll('[data-board-stage]').forEach(button => {
+    button.setAttribute('aria-pressed', String(button.dataset.boardStage === stage));
+  });
+  board.querySelectorAll('[data-board-column]').forEach(column => {
+    column.dataset.selected = String(column.dataset.boardColumn === stage);
+  });
 }
-function dropOn(e, stage) {
-  e.preventDefault();
-  document.querySelectorAll('.col.over').forEach(c => c.classList.remove('over'));
-  setStage(e.dataTransfer.getData('text/plain'), stage);
+
+function bindBoard(board) {
+  board.addEventListener('click', event => {
+    const stage = event.target.closest('[data-board-stage]')?.dataset.boardStage;
+    if (stage) switchBoardStage(board, stage);
+    const opener = event.target.closest('[data-open-board-order]');
+    if (opener) openOrder(opener.closest('[data-board-order]').dataset.boardOrder, opener);
+  });
+  board.addEventListener('change', event => {
+    if (!event.target.matches('[data-board-status]')) return;
+    setStage(event.target.closest('[data-board-order]').dataset.boardOrder, event.target.value);
+  });
+
+  function clearDrag() {
+    board.querySelectorAll('.is-drop-target, .is-dragging').forEach(element => {
+      element.classList.remove('is-drop-target', 'is-dragging');
+    });
+    draggedBoardOrder = null;
+  }
+
+  board.addEventListener('dragstart', event => {
+    const card = event.target.closest('[data-board-order]');
+    if (!card || pendingStageUpdates.has(card.dataset.boardOrder)) {
+      event.preventDefault();
+      return;
+    }
+    draggedBoardOrder = card.dataset.boardOrder;
+    event.dataTransfer.effectAllowed = 'move';
+    event.dataTransfer.setData('text/plain', draggedBoardOrder);
+    card.classList.add('is-dragging');
+  });
+  board.addEventListener('dragover', event => {
+    const column = event.target.closest('[data-board-column]');
+    if (!column || !draggedBoardOrder) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'move';
+    column.classList.add('is-drop-target');
+  });
+  board.addEventListener('dragleave', event => {
+    const column = event.target.closest('[data-board-column]');
+    if (column && !column.contains(event.relatedTarget)) column.classList.remove('is-drop-target');
+  });
+  board.addEventListener('dragend', clearDrag);
+  board.addEventListener('drop', event => {
+    const stage = event.target.closest('[data-board-column]')?.dataset.boardColumn;
+    if (!stage || !draggedBoardOrder) return;
+    event.preventDefault();
+    const id = draggedBoardOrder;
+    clearDrag();
+    setStage(id, stage);
+  });
 }
-// Этап меняется сразу на экране, запись в базу идёт фоном; при ошибке возвращаем назад
+
+function boardCardPositions(board) {
+  const positions = new Map();
+  board.querySelectorAll('[data-board-order]').forEach(card => {
+    if (card.getClientRects().length) positions.set(card.dataset.boardOrder, card.getBoundingClientRect());
+  });
+  return positions;
+}
+
+function animateBoardMove(board, before) {
+  const moved = [];
+  board.querySelectorAll('[data-board-order]').forEach(card => {
+    if (!before.has(card.dataset.boardOrder) || !card.getClientRects().length) return;
+    const previous = before.get(card.dataset.boardOrder);
+    const current = card.getBoundingClientRect();
+    const dx = previous.left - current.left;
+    const dy = previous.top - current.top;
+    if (dx || dy) moved.push([card, dx, dy]);
+  });
+  moved.forEach(([card, dx, dy]) => card.animate(
+    [{ transform: `translate(${dx}px,${dy}px)` }, { transform: 'translate(0,0)' }],
+    { duration: 230, easing: 'cubic-bezier(.22,1,.36,1)' }
+  ));
+}
+
 async function setStage(id, stage) {
-  const o = orderCache.find(x => x.id === id);
-  if (!o || o.stage === stage) return;
-  const prev = o.stage;
-  o.stage = stage; paintBoard();
-  try { await upd('orders', id, { stage }); }
-  catch (err) { o.stage = prev; paintBoard(); toast('Не удалось сохранить этап: ' + err.message, true); }
+  const order = orderCache.find(row => row.id === id);
+  if (!order || order.stage === stage || !Object.hasOwn(SL, stage)) return;
+  if (pendingStageUpdates.has(id)) { paintBoard(); return; }
+  const previous = order.stage;
+  pendingStageUpdates.add(id);
+  order.stage = stage;
+  paintBoard({ animate: true });
+  try {
+    const updated = await upd('orders', id, { stage });
+    if (Array.isArray(updated) && !updated.length) throw new Error('Проверьте доступ к заказу');
+    if (route === 'funnel' && matchMedia(BOARD_COMPACT).matches && boardStage !== stage) {
+      toast(`Заказ ${orderNo(order)} · ${stageName(stage)}`);
+    }
+  } catch (err) {
+    order.stage = previous;
+    paintBoard({ animate: true });
+    toast('Не удалось сохранить этап: ' + err.message, true);
+  } finally {
+    pendingStageUpdates.delete(id);
+    $('board-order-' + id)?.removeAttribute('aria-busy');
+  }
 }
-function paintBoard() {
-  if (route === 'funnel' && $('board')) $('board').innerHTML = boardHtml();
+
+function paintBoard({ animate = false, selectMatchingStage = false } = {}) {
+  const board = $('board');
+  if (route === 'funnel' && board) {
+    const orders = filteredOrders();
+    if (!boardStage || (selectMatchingStage && orders.length && !orders.some(order => order.stage === boardStage))) {
+      boardStage = orders[0]?.stage || STAGES[0][0];
+    }
+    const active = document.activeElement;
+    const focusedOrder = board.contains(active) && active.closest('[data-board-order]');
+    const before = animate && !matchMedia('(prefers-reduced-motion: reduce)').matches ? boardCardPositions(board) : null;
+    board.innerHTML = boardHtml(orders);
+    if (focusedOrder) {
+      const card = $('board-order-' + focusedOrder.dataset.boardOrder);
+      const next = card?.querySelector(active.matches('[data-board-status]') ? '[data-board-status]' : '[data-open-board-order]');
+      const fallback = board.querySelector('[data-board-stage][aria-pressed=true]');
+      const target = [next, fallback, $('fSearch')].find(element => element?.getClientRects().length);
+      target?.focus({ preventScroll: true });
+    }
+    if (before) animateBoardMove(board, before);
+  }
   if (route === 'orders' && $('ordersBody')) paintOrders();
 }
 
 // ---------- карточка заказа ----------
-async function openOrder(id) {
-  const o = orderCache.find(x => x.id === id);
-  if (!o) return;
-  const isOwner = me.role === 'owner';
-  const [products, costs, tariff] = await Promise.all([
-    isOwner ? q('products', 'select=*') : [],
-    isOwner ? q('product_costs', 'select=*') : [],
-    !isOwner && o.product_id && o.design_price_per_unit == null
-      ? q('product_list', 'select=design_price,design_included&id=eq.' + encodeURIComponent(o.product_id))
-      : []
-  ]);
-  const product = isOwner ? products.find(p => p.id === o.product_id) : tariff[0];
+let orderOpenRequest = 0;
+const pendingOrderDeletions = new Set();
+
+async function openOrder(id, opener) {
+  const request = ++orderOpenRequest;
+  const openedFrom = route;
+  const previousModal = $('modalBg');
+  const returnFocus = previousModal?.returnFocus || opener || document.activeElement;
+  const isCurrent = () => request === orderOpenRequest && route === openedFrom && $('modalBg') === previousModal;
+  try {
+    let order = orderCache.find(row => row.id === id);
+    if (!order) [order] = await q('orders', 'select=*&id=eq.' + encodeURIComponent(id));
+    if (!isCurrent()) return;
+    if (!order) { toast('Заказ не найден', true); return; }
+
+    const isOwner = me.role === 'owner';
+    const productFilter = order.product_id ? 'id=eq.' + encodeURIComponent(order.product_id) : '';
+    const [products, costs, tariff] = await Promise.all([
+      isOwner && productFilter ? q('products', 'select=*&' + productFilter) : [],
+      isOwner && productFilter ? q('product_costs', 'select=*&product_' + productFilter) : [],
+      !isOwner && productFilter && order.design_price_per_unit == null
+        ? q('product_list', 'select=design_price,design_included&' + productFilter)
+        : []
+    ]);
+    if (isCurrent()) renderOrderDrawer(order, isOwner, products, costs, tariff[0], returnFocus);
+  } catch (error) {
+    if (isCurrent()) toast('Не удалось открыть заказ. ' + error.message, true);
+  }
+}
+
+function renderOrderDrawer(o, isOwner, products, costs, tariff, opener) {
+  const product = isOwner ? products[0] : tariff;
   const designIncluded = o.design_included ?? (o.design_price_per_unit == null && product?.design_included === true);
   const designRate = o.design_price_per_unit ?? product?.design_price;
-  openModal(`
-    <div class="ch"><div><span class="pill brand">${orderNo(o)}</span> <b style="font-size:17px;margin-left:6px">${esc(o.product_name || 'Заказ')}</b></div>
-      <button class="ghost sm" onclick="closeModal()">Закрыть</button></div>
-    <div class="form">
-      <label>Статус<select id="mStage">${ALL_STAGES.map(([k, l]) => `<option value="${k}"${k === o.stage ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
-      <label>Менеджер<select id="mManager" ${isOwner ? '' : 'disabled'}>${teamCache.map(t => `<option value="${t.user_id}"${t.user_id === o.manager_id ? ' selected' : ''}>${esc(t.full_name)}</option>`).join('')}</select></label>
-      <label>Количество, шт.${nf('mQty', o.qty)}</label>
-      ${isOwner ? `<label>Цена за штуку, ₽<input value="${esc(o.price_per_unit)}" readonly></label>` : ''}
-      <div class="design-block">
-        <label class="design-toggle"><input id="mDesign" type="checkbox" ${num(o.design_qty) ? 'checked' : ''}> Добавить дизайн</label>
-        <div id="mDesignFields" class="form design-fields" hidden>
-          ${designCountField('mDesignQty', o.design_qty)}
-          ${isOwner ? `<label>Тариф за один дизайн, ₽<input id="mDesignPrice" type="number" value="${esc(designRate ?? '')}" min="0" step="0.01" inputmode="decimal" placeholder="Тариф не задан"></label>` : ''}
-          ${isOwner && designIncluded ? '<p class="muted">Дизайн включён в цену товара.</p>' : ''}
+  const { previous, next } = getOrderNeighbors(o.id);
+  const neighborButton = (id, order, label, icon) =>
+    `<button id="${id}" type="button" class="ghost order-drawer-icon" ${order ? '' : 'disabled'}
+      aria-label="${label}${order ? ' ' + esc(orderNo(order)) : ''}" title="${label}">${icon}</button>`;
+  const missingManager = !teamCache.some(member => member.user_id === o.manager_id);
+  const missingStage = !ALL_STAGES.some(([key]) => key === o.stage);
+  const drawer = openModal(`
+    <form id="orderDrawerForm" class="order-drawer-form">
+      <header class="order-drawer-header">
+        <div class="order-drawer-heading">
+          <div class="order-drawer-number">Заказ ${esc(orderNo(o))}</div>
+          <div class="order-drawer-controls">
+            ${previous || next ? `<div class="order-drawer-neighbors" role="group" aria-label="Соседние заказы">
+              ${neighborButton('mPreviousOrder', previous, 'Предыдущий заказ', '‹')}
+              ${neighborButton('mNextOrder', next, 'Следующий заказ', '›')}
+            </div>` : ''}
+            <button type="button" id="mOrderClose" class="ghost order-drawer-icon" aria-label="Закрыть" title="Закрыть">×</button>
+          </div>
         </div>
+        <h2 id="orderDrawerTitle" tabindex="-1">${esc(o.product_name || 'Заказ')}</h2>
+        <div class="order-drawer-chips">
+          <span id="mStatusSummary" class="order-drawer-chip order-drawer-stage"></span>
+          <span id="mDeadlineSummary" class="order-drawer-chip order-drawer-deadline"></span>
+        </div>
+      </header>
+      <div class="order-drawer-content">
+        <section class="order-drawer-section" aria-labelledby="orderScheduleHeading">
+          <h3 id="orderScheduleHeading">Статус и срок</h3>
+          <div class="order-drawer-grid">
+            <label>Статус<select id="mStage">
+              ${missingStage ? `<option value="${esc(o.stage)}" selected>${esc(stageName(o.stage))}</option>` : ''}
+              ${ALL_STAGES.map(([key, label]) => `<option value="${key}"${key === o.stage ? ' selected' : ''}>${label}</option>`).join('')}
+            </select></label>
+            <label>Срок сдачи<input id="mDue" type="date" value="${esc(o.due_date || '')}"></label>
+            <label class="order-drawer-wide">Менеджер<select id="mManager" ${isOwner ? '' : 'disabled'}>
+              ${missingManager ? `<option value="${esc(o.manager_id || '')}" selected>Не назначен</option>` : ''}
+              ${teamCache.map(member => `<option value="${esc(member.user_id)}"${member.user_id === o.manager_id ? ' selected' : ''}>${esc(member.full_name)}</option>`).join('')}
+            </select></label>
+          </div>
+        </section>
+        <section class="order-drawer-section" aria-labelledby="orderCustomerHeading">
+          <h3 id="orderCustomerHeading">Покупатель</h3>
+          <div class="order-drawer-grid">
+            <label class="copy-field">Имя или компания<span class="copy-row"><input id="mBuyer" value="${esc(o.buyer_name || '')}"><button type="button" class="copy-btn" title="Скопировать" aria-label="Скопировать покупателя" onclick="copyField('mBuyer')">⧉</button></span></label>
+            <label class="copy-field">Ссылка на переписку<span class="copy-row"><input id="mLink" value="${esc(o.buyer_link || '')}" placeholder="t.me/…, vk.com/…" spellcheck="false" autocapitalize="off" autocorrect="off"><button type="button" class="copy-btn" title="Скопировать" aria-label="Скопировать ссылку" onclick="copyField('mLink')">⧉</button></span></label>
+          </div>
+        </section>
+        <section class="order-drawer-section" aria-labelledby="orderDetailsHeading">
+          <h3 id="orderDetailsHeading">Тираж и дизайн</h3>
+          <div class="order-drawer-grid">
+            <label>Количество, шт.<input id="mQty" type="number" step="1" min="1" max="2147483647" inputmode="numeric" value="${esc(o.qty)}" required></label>
+            ${isOwner ? `<label>Цена за штуку, ₽<input value="${esc(o.price_per_unit)}" readonly></label>` : ''}
+            <div class="design-block">
+              <label class="design-toggle"><input id="mDesign" type="checkbox" ${num(o.design_qty) ? 'checked' : ''}> Добавить дизайн</label>
+              <div id="mDesignFields" class="order-drawer-grid design-fields" hidden>
+                ${designCountField('mDesignQty', o.design_qty)}
+                ${isOwner ? `<label>Тариф за один дизайн, ₽<input id="mDesignPrice" type="number" value="${esc(designRate ?? '')}" min="0" step="0.01" inputmode="decimal" placeholder="Тариф не задан"></label>` : ''}
+                ${isOwner && designIncluded ? '<p class="muted">Дизайн включён в цену товара.</p>' : ''}
+              </div>
+            </div>
+          </div>
+        </section>
+        <section class="order-drawer-section" aria-labelledby="orderNotesHeading">
+          <h3 id="orderNotesHeading"><label for="mNote">Внутренний комментарий</label></h3>
+          <textarea id="mNote" rows="3">${esc(o.note || '')}</textarea>
+        </section>
+        ${isOwner ? `<section class="order-drawer-section" aria-labelledby="orderEconomicsHeading">
+          <h3 id="orderEconomicsHeading">Экономика заказа</h3>
+          <div id="mOrderEconomics" class="order-drawer-economics"></div>
+        </section>` : ''}
       </div>
-      <label>Срок сдачи<input id="mDue" type="date" value="${esc(o.due_date || '')}"></label>
-      <label class="copy-field">Покупатель<span class="copy-row"><input id="mBuyer" value="${esc(o.buyer_name || '')}"><button type="button" class="copy-btn" title="Скопировать" aria-label="Скопировать покупателя" onclick="copyField('mBuyer')">⧉</button></span></label>
-      <label class="copy-field">Ссылка на покупателя<span class="copy-row"><input id="mLink" value="${esc(o.buyer_link || '')}" placeholder="t.me/…, vk.com/…" spellcheck="false" autocapitalize="off" autocorrect="off"><button type="button" class="copy-btn" title="Скопировать" aria-label="Скопировать ссылку" onclick="copyField('mLink')">⧉</button></span></label>
-      <label style="grid-column:1/-1">Комментарий<textarea id="mNote" rows="3">${esc(o.note || '')}</textarea></label>
-    </div>
-    <div class="kv total" style="margin-top:14px"><span>Сумма заказа</span><b id="mOrderTotal">${money(orderSum(o))}</b></div>
-    ${isOwner ? '<div id="mOrderEconomics" class="calc-box" style="margin-top:16px"></div>' : ''}
-    <div class="row-end">
-      ${isOwner ? `<button class="danger sm" onclick="deleteOrder('${o.id}')">Удалить заказ</button>` : ''}
-      <button id="mOrderSave">Сохранить</button>
-    </div>`);
+      <footer class="order-drawer-footer">
+        <p id="mOrderError" class="order-drawer-error" role="alert" hidden></p>
+        <div class="order-drawer-footer-row">
+          <div class="order-drawer-total"><span>Сумма заказа</span><strong id="mOrderTotal">${money(orderSum(o))}</strong></div>
+          <div class="order-drawer-actions">
+            ${isOwner ? '<button type="button" id="mOrderDelete" class="danger">Удалить заказ</button>' : ''}
+            <button type="submit" id="mOrderSave">Сохранить</button>
+          </div>
+        </div>
+      </footer>
+    </form>`, { drawer: true, opener });
+  if (!drawer) return;
+  drawer.order = o;
 
+  const form = $('orderDrawerForm');
+  const toggle = $('mDesign');
+  const qtyField = $('mQty');
+  const designQtyField = $('mDesignQty');
   const priceField = $('mDesignPrice');
+  const stageField = $('mStage');
+  const dueField = $('mDue');
+  const updateSummary = () => {
+    const status = $('mStatusSummary');
+    status.textContent = stageName(stageField.value);
+    status.style.setProperty('--order-stage', SC[stageField.value] || 'var(--brand-d)');
+    const deadline = orderDeadline({ ...o, stage: stageField.value, due_date: dueField.value });
+    const dateSummary = $('mDeadlineSummary');
+    dateSummary.dataset.tone = deadline.tone || '';
+    dateSummary.textContent = [deadline.date, deadline.label].filter(Boolean).join(' · ') || 'Срок не задан';
+  };
   const updateTotal = () => {
-    const designQty = $('mDesign').checked ? num($('mDesignQty').value) : 0;
+    if (priceField) {
+      priceField.disabled = !toggle.checked;
+      priceField.required = toggle.checked;
+    }
+    const designQty = toggle.checked ? designQtyField.valueAsNumber : 0;
     const rate = priceField ? priceField.valueAsNumber : designRate;
-    const updated = { ...o, qty: num($('mQty').value), design_qty: designQty, design_price_per_unit: rate, design_included: designIncluded };
-    const missingDesignRate = designQty > 0 && (rate == null || Number.isNaN(rate));
-    $('mOrderTotal').textContent = missingDesignRate && !designIncluded ? '—' : money(orderSum(updated));
+    const updated = { ...o, qty: qtyField.valueAsNumber, design_qty: designQty, design_price_per_unit: rate, design_included: designIncluded };
+    const quantitiesValid = qtyField.validity.valid && designQtyField.validity.valid;
+    const rateValid = !toggle.checked || (rate != null && !Number.isNaN(rate) && (!priceField || priceField.validity.valid));
+    $('mOrderTotal').textContent = quantitiesValid && (rateValid || designIncluded) ? money(orderSum(updated)) : '—';
     if (isOwner) {
-      $('mOrderEconomics').innerHTML = missingDesignRate
-        ? '<p class="err">Укажите тариф, чтобы рассчитать оплату дизайна и прибыль.</p>'
-        : orderCostsHtml(calcOrder(product, updated, costs));
+      $('mOrderEconomics').innerHTML = quantitiesValid && rateValid
+        ? orderCostsHtml(calcOrder(product, updated, costs))
+        : '<p class="muted">Укажите количество и тариф, чтобы рассчитать оплату дизайна и прибыль.</p>';
     }
   };
-  bindDesignToggle($('mDesign'), $('mDesignFields'), $('mDesignQty'), updateTotal);
-  $('mQty').addEventListener('input', updateTotal);
-  $('mDesignQty').addEventListener('input', updateTotal);
-  priceField?.addEventListener('input', updateTotal);
-  $('mOrderSave').addEventListener('click', () => saveOrderCard(id, designRate));
+
+  bindDesignToggle(toggle, $('mDesignFields'), designQtyField, updateTotal);
+  updateSummary();
+  for (const field of [qtyField, designQtyField, priceField]) field?.addEventListener('input', updateTotal);
+  stageField.addEventListener('change', updateSummary);
+  dueField.addEventListener('input', updateSummary);
+
+  const readFields = () => JSON.stringify([...form.elements]
+    .filter(field => field.id && !field.disabled && !field.readOnly && field.matches('input, select, textarea'))
+    .map(field => [field.id, field.type === 'checkbox' ? field.checked : field.value]));
+  const initialFields = readFields();
+  const isDirty = () => readFields() !== initialFields;
+  drawer.beforeClose = () => {
+    if (!session) return true;
+    if (drawer.dataset.saving || pendingOrderDeletions.has(o.id)) return false;
+    return !isDirty() || confirm('В заказе есть несохранённые изменения. Закрыть без сохранения?');
+  };
+  const warnUnload = event => {
+    if (!session || !isDirty()) return;
+    event.preventDefault();
+    event.returnValue = '';
+  };
+  window.addEventListener('beforeunload', warnUnload);
+  drawer.afterClose = () => window.removeEventListener('beforeunload', warnUnload);
+
+  $('mOrderClose').addEventListener('click', () => closeModal());
+  if (previous) $('mPreviousOrder').addEventListener('click', () => openOrder(previous.id));
+  if (next) $('mNextOrder').addEventListener('click', () => openOrder(next.id));
+  $('mOrderDelete')?.addEventListener('click', () => deleteOrder(o.id));
+  form.addEventListener('input', () => { $('mOrderError').hidden = true; });
+  form.addEventListener('submit', event => {
+    event.preventDefault();
+    saveOrderCard(o.id, designRate);
+  });
 }
+
+function repaintOrderContext(id, opener) {
+  if (route !== 'orders' && route !== 'funnel') { rerender(); return; }
+  paintBoard();
+  const focus = (opener?.id && $(opener.id)) || $('order-' + id) || $('oSearch') || $('fSearch');
+  focus?.focus({ preventScroll: true });
+}
+
+function showOrderDrawerError(message) {
+  const error = $('mOrderError');
+  error.textContent = message;
+  error.hidden = false;
+}
+
 async function saveOrderCard(id, catalogDesignRate) {
+  const drawer = $('modalBg');
   const submit = $('mOrderSave');
-  if (submit.disabled) return;
+  const form = $('orderDrawerForm');
+  if (drawer?.order?.id !== id || submit.disabled || pendingOrderDeletions.has(id) || !form.reportValidity()) return;
   const design = $('mDesign').checked;
-  const designQty = $('mDesignQty');
   const designPrice = $('mDesignPrice');
-  if (design && !designQty.reportValidity()) return;
   const designRate = designPrice ? designPrice.valueAsNumber : catalogDesignRate;
-  if (design && designPrice && !designPrice.reportValidity()) return;
   if (design && (designRate == null || Number.isNaN(designRate))) {
-    toast('Владелец должен указать тариф за дизайн в карточке товара или заказа.', true);
+    showOrderDrawerError('Владелец должен указать тариф за дизайн в карточке товара или заказа.');
     return;
   }
   const row = {
     stage: $('mStage').value,
-    qty: Math.max(1, Math.round(num($('mQty').value))),
-    design_qty: design ? designQty.valueAsNumber : 0,
+    qty: $('mQty').valueAsNumber,
+    design_qty: design ? $('mDesignQty').valueAsNumber : 0,
     due_date: $('mDue').value || null,
     buyer_name: $('mBuyer').value.trim(),
     buyer_link: $('mLink').value.trim(),
     note: $('mNote').value.trim()
   };
   if (me.role === 'owner') {
-    row.manager_id = $('mManager').value;
+    row.manager_id = $('mManager').value || null;
     if (design && designPrice) row.design_price_per_unit = designPrice.valueAsNumber;
   }
+  const content = form.querySelector('.order-drawer-content');
+  drawer.dataset.saving = 'true';
+  content.inert = true;
   submit.disabled = true;
-  try { await upd('orders', id, row); closeModal(); toast('Заказ сохранён'); rerender(); }
-  catch (err) { toast('Не удалось сохранить: ' + err.message, true); }
-  finally { submit.disabled = false; }
+  submit.textContent = 'Сохраняем…';
+  $('mOrderError').hidden = true;
+  try {
+    const rows = await upd('orders', id, row);
+    if (rows?.[0]?.id !== id) throw new Error('Проверьте права на заказ и обновите список.');
+    const cached = orderCache.find(order => order.id === id);
+    if (cached) Object.assign(cached, rows[0]);
+    if ($('modalBg') === drawer) closeModal({ force: true, restoreFocus: false });
+    toast('Заказ сохранён');
+    repaintOrderContext(id, drawer.returnFocus);
+  } catch (error) {
+    if ($('modalBg') === drawer) showOrderDrawerError('Не удалось сохранить заказ. ' + error.message);
+  } finally {
+    delete drawer.dataset.saving;
+    content.inert = false;
+    submit.disabled = false;
+    submit.textContent = 'Сохранить';
+  }
 }
-const pendingOrderDeletions = new Set();
+
 async function deleteOrder(id) {
   if (me?.role !== 'owner') { toast('Удалять заказы может только владелец', true); return; }
-  if (pendingOrderDeletions.has(id)) return;
-  const order = orderCache.find(o => o.id === id);
+  const modal = $('modalBg');
+  const drawer = modal?.order?.id === id ? modal : null;
+  if (pendingOrderDeletions.has(id) || drawer?.dataset.saving) return;
+  const order = orderCache.find(row => row.id === id) || drawer?.order;
   if (!order) { toast('Заказ не найден. Обновите список.', true); return; }
   const label = order.order_no == null ? '' : ' ' + orderNo(order);
   if (!confirm('Удалить заказ' + label + '? Действие необратимо.')) return;
+  const opener = drawer?.returnFocus || document.activeElement;
   pendingOrderDeletions.add(id);
   try {
     const deleted = await api('/rest/v1/orders?id=eq.' + encodeURIComponent(id) + '&select=id', {
@@ -565,17 +1026,91 @@ async function deleteOrder(id) {
       toast('Заказ' + label + ' не удалён. Обновите список и проверьте права доступа.', true);
       return;
     }
-    closeModal();
+    orderCache = orderCache.filter(row => row.id !== id);
+    if (drawer && $('modalBg') === drawer) closeModal({ force: true, restoreFocus: false });
     toast('Заказ' + label + ' удалён');
-    rerender();
-  } catch (err) {
-    toast('Не удалось удалить заказ' + label + '. ' + err.message, true);
+    repaintOrderContext(id, opener);
+  } catch (error) {
+    toast('Не удалось удалить заказ' + label + '. ' + error.message, true);
   } finally {
     pendingOrderDeletions.delete(id);
   }
 }
 
 // ---------- новый заказ ----------
+function orderEditorPicker({ id, name, label, action, placeholder, options, required = false }) {
+  return `<div class="editor-picker order-wide">
+    <div class="editor-picker-control">
+      <label for="${id}">${label}${required ? ' <span aria-hidden="true">*</span>' : ''}
+        <select id="${id}" name="${name}" ${required ? 'required' : ''} ${required ? `aria-describedby="${id}Error"` : ''}>
+          <option value="">${placeholder}</option>${options.map(o => `<option value="${esc(o.id)}">${esc(o.label)}</option>`).join('')}
+        </select>
+      </label>
+      ${options.length ? `<button type="button" class="ghost editor-find" aria-label="${action}" aria-expanded="false" aria-controls="${id}SearchPanel">Найти</button>` : ''}
+    </div>
+    ${options.length ? `<div id="${id}SearchPanel" class="editor-search" hidden>
+      <label>${action}<input type="search" autocomplete="off" placeholder="Начните вводить название"></label>
+      <span class="editor-search-count" aria-live="polite"></span>
+    </div>` : ''}
+    ${required ? `<p class="editor-field-error" id="${id}Error" hidden></p>` : ''}
+  </div>`;
+}
+
+function bindOrderEditorPicker(select) {
+  const picker = select.closest('.editor-picker');
+  const button = picker.querySelector('.editor-find');
+  if (!button) return;
+  const panel = picker.querySelector('.editor-search');
+  const search = panel.querySelector('input');
+  const count = panel.querySelector('.editor-search-count');
+  const options = Array.from(select.options);
+  const normalize = value => value.trim().toLocaleLowerCase('ru').replace(/ё/g, 'е');
+  const choices = options.slice(1).map(option => ({ option, text: normalize(option.text) }));
+  let matches = choices;
+
+  const filter = () => {
+    const term = normalize(search.value);
+    const selected = select.value;
+    matches = choices.filter(choice => choice.text.includes(term));
+    const visible = new Set(matches.map(choice => choice.option));
+    const displayed = options.filter(option => !option.value || option.value === selected || visible.has(option));
+    select.replaceChildren(...displayed);
+    select.value = selected;
+    count.textContent = term ? matches.length ? `Найдено ${matches.length}` : 'Совпадений нет' : '';
+  };
+  const close = () => {
+    panel.hidden = true;
+    button.setAttribute('aria-expanded', 'false');
+    search.value = '';
+    filter();
+  };
+  button.addEventListener('click', () => {
+    if (!panel.hidden) {
+      close();
+      return;
+    }
+    panel.hidden = false;
+    button.setAttribute('aria-expanded', 'true');
+    search.focus();
+  });
+  search.addEventListener('input', filter);
+  search.addEventListener('keydown', event => {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      close();
+      button.focus();
+    } else if (event.key === 'Enter' || event.key === 'ArrowDown') {
+      event.preventDefault();
+      if (event.key === 'Enter' && matches.length === 1) {
+        select.value = matches[0].option.value;
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+      select.focus();
+    }
+  });
+  select.addEventListener('change', close);
+}
+
 async function calc() {
   const isOwner = me.role === 'owner';
   const [products, contacts, productDetails, costs] = await Promise.all([
@@ -585,55 +1120,101 @@ async function calc() {
     isOwner ? q('product_costs', 'select=*') : []
   ]);
   if (route !== 'calc') return;
+  const contactPicker = orderEditorPicker({
+    id: 'cContact', name: 'contact', label: 'Контакт из базы', action: 'Найти контакт',
+    placeholder: 'Ввести данные вручную',
+    options: contacts.map(c => ({ id: c.id, label: c.name + (c.link ? ' · ' + c.link : '') }))
+  });
+  const productPicker = orderEditorPicker({
+    id: 'cProduct', name: 'product', label: 'Товар', action: 'Найти товар',
+    placeholder: 'Выберите товар', required: true,
+    options: products.map(p => ({ id: p.id, label: p.name + (isOwner ? (p.sale_price == null ? ' · цена не задана' : ' · ' + money(p.sale_price)) : '') }))
+  });
 
-  $('main').innerHTML = `<div class="ph"><div><h2>Новый заказ</h2><p>Номер присвоится после сохранения</p></div></div>
-    <form id="newOrder" class="order-editor">
-      <div>
-        <section class="card">
-          <h3>Покупатель</h3>
+  $('main').innerHTML = `<div class="editor-heading ph"><div>
+    <a class="editor-back" href="#orders"><span aria-hidden="true">←</span> К заказам</a>
+    <h2>Новый заказ</h2>
+  </div></div>
+    <form id="newOrder" class="order-editor" novalidate>
+      <div class="editor-fields">
+        <section class="card editor-section" aria-labelledby="editorCustomer">
+          <h3 id="editorCustomer">Покупатель</h3>
           <div class="form">
-            <label class="order-wide">Контакт из базы<select name="contact"><option value="">Ввести данные вручную</option>${contacts.map(c => `<option value="${esc(c.id)}">${esc(c.name)}${c.link ? ' · ' + esc(c.link) : ''}</option>`).join('')}</select></label>
-            <label>Имя или компания <span aria-hidden="true">*</span><input name="buyer" required placeholder="Как обращаться к клиенту"></label>
-            <label>Ссылка на переписку<input name="link" placeholder="t.me/… или vk.com/…"></label>
+            ${contactPicker}
+            <div class="editor-field">
+              <label for="cBuyer">Имя или компания <span aria-hidden="true">*</span><input id="cBuyer" name="buyer" required placeholder="Как обращаться к клиенту" aria-describedby="cBuyerError"></label>
+              <p class="editor-field-error" id="cBuyerError" hidden></p>
+            </div>
+            <label>Ссылка на переписку<input name="link" inputmode="url" autocomplete="off" placeholder="t.me/… или vk.com/…"></label>
           </div>
         </section>
-        <section class="card">
-          <h3>Тираж и дизайн</h3>
+        <section class="card editor-section" aria-labelledby="editorProduct">
+          <h3 id="editorProduct">Товар и дизайн</h3>
           <div class="form">
-            <label>Товар <span aria-hidden="true">*</span><select name="product" required><option value="">Выберите товар</option>${products.map(p => `<option value="${esc(p.id)}">${esc(p.name)}${isOwner ? (p.sale_price == null ? ' · цена не задана' : ' · ' + money(p.sale_price)) : ''}</option>`).join('')}</select></label>
-            <label>Количество товара, шт. <span aria-hidden="true">*</span><input name="qty" type="number" inputmode="numeric" min="1" max="2147483647" step="1" value="1" required></label>
-            <div class="design-block">
-              <label class="design-toggle"><input name="design" type="checkbox"> Добавить дизайн</label>
-              <div id="cDesignFields" class="form design-fields" hidden>
-                ${designCountField('cDesignQty', 1)}
+            ${productPicker}
+            <div class="editor-field">
+              <label for="cQty">Количество товара, шт. <span aria-hidden="true">*</span><input id="cQty" name="qty" type="number" inputmode="numeric" min="1" max="2147483647" step="1" value="1" required aria-describedby="cQtyError"></label>
+              <p class="editor-field-error" id="cQtyError" hidden></p>
+            </div>
+            <div class="design-block editor-design">
+              <label class="editor-design-toggle"><input name="design" type="checkbox" aria-controls="cDesignFields"> Добавить дизайн</label>
+              <div id="cDesignFields" class="editor-disclosure" aria-hidden="true" inert>
+                <div class="editor-disclosure-content">
+                  <div class="editor-design-count">
+                    <label for="cDesignQty">Количество дизайнов<input id="cDesignQty" type="number" min="1" max="2147483647" step="1" inputmode="numeric" value="1" aria-describedby="cDesignQtyError" disabled></label>
+                    <p class="editor-field-error" id="cDesignQtyError" hidden></p>
+                  </div>
+                </div>
               </div>
             </div>
           </div>
         </section>
-        <section class="card">
-          <h3>Срок и детали</h3>
+        <section class="card editor-section" aria-labelledby="editorDetails">
+          <h3 id="editorDetails">Срок и детали</h3>
           <div class="form">
-            <label>Дата сдачи<input name="due" type="date"><small>Можно указать после согласования с клиентом.</small></label>
-            <label class="order-wide">Внутренний комментарий<textarea name="note" rows="3" placeholder="Размер, материал и другие договорённости по заказу"></textarea></label>
+            <div class="editor-field">
+              <label>Дата сдачи<input id="cDue" name="due" type="date" aria-describedby="cDueHint cDueError"><small id="cDueHint">Можно указать после согласования с клиентом.</small></label>
+              <p class="editor-field-error" id="cDueError" hidden></p>
+            </div>
+            <label class="order-wide">Внутренний комментарий<textarea name="note" rows="3" placeholder="Размер, материал и договорённости по заказу"></textarea></label>
           </div>
         </section>
       </div>
-      <aside class="card order-summary">
-        <h3>Сводка заказа</h3>
-        <div id="preview" aria-live="polite"></div>
-        <div class="kv"><span>Ответственная</span><b>${esc(me.full_name)}</b></div>
-        <p id="cMsg" class="err" role="alert" hidden></p>
-        <button type="submit">Создать заказ</button>
+      <aside class="card order-summary editor-summary" id="preview" aria-label="Сводка заказа">
+        <p class="editor-assignee"><span>Ответственный сотрудник</span><b>${esc(me.full_name)}</b></p>
+        ${isOwner ? '<details class="editor-financials"><summary>Расчёт заказа</summary><div id="cSummaryLines"></div></details>' : ''}
+        <div class="editor-submitbar">
+          <div class="editor-submitrow">
+            <div class="order-total"><span>Итог для клиента</span><strong id="cOrderTotal" aria-live="polite">—</strong></div>
+            <button type="submit">Создать заказ</button>
+          </div>
+          <p id="cMsg" class="editor-submit-message" role="alert" hidden></p>
+        </div>
       </aside>
     </form>`;
 
   const form = $('newOrder');
   const fields = form.elements;
   const designQty = $('cDesignQty');
-  const preview = $('preview');
+  const designFields = $('cDesignFields');
+  const totals = $('cOrderTotal');
+  const summary = $('cSummaryLines');
   const message = $('cMsg');
   const submit = form.querySelector('button[type="submit"]');
+  const validatedFields = [fields.buyer, fields.product, fields.qty, designQty, fields.due];
   const selectedProduct = () => products.find(p => String(p.id) === fields.product.value);
+  let attemptedSubmit = false;
+
+  if (summary) summary.closest('details').open = window.matchMedia('(min-width: 768px)').matches;
+
+  const updateError = (field, show = attemptedSubmit) => {
+    const error = $(field.id + 'Error');
+    const invalid = show && !field.disabled && !field.validity.valid;
+    field.setAttribute('aria-invalid', String(invalid));
+    error.hidden = !invalid;
+    error.textContent = invalid ? field.validationMessage : '';
+  };
+
   const updateSummary = () => {
     const product = selectedProduct();
     const qty = fields.qty.valueAsNumber || 0;
@@ -645,42 +1226,75 @@ async function calc() {
     const missingPrice = product && (price == null || missingDesignRate);
     const details = productDetails.find(p => p.id === product?.id);
     const draft = { qty, price_per_unit: price, design_qty: designs, design_price_per_unit: designRate, design_included: designIncluded };
-    const clientTotalAvailable = price != null && (!missingDesignRate || designIncluded);
-    const total = clientTotalAvailable ? money(orderSum(draft)) : '—';
-    const priceMessage = product?.sale_price == null
+    const priceMessage = price == null
       ? 'Владелец должен указать цену за штуку в карточке товара.'
       : 'Владелец должен указать тариф за дизайн в карточке товара.';
-    preview.innerHTML = `
-      <div class="order-total"><span>Сумма заказа</span><strong>${total}</strong></div>
-      ${!product ? '<p class="muted">Выберите товар, чтобы увидеть сумму.</p>' : ''}
-      ${missingPrice ? `<p class="err">${priceMessage}</p>` : ''}
-      ${isOwner && product ? `<div class="kv"><span>Товар, ${qty} шт.</span><b>${price == null ? '—' : money(price) + ' / шт.'}</b></div>
-      ${fields.design.checked ? `<div class="kv"><span>Дизайн для клиента, ${designs} шт.</span><b>${designIncluded ? 'Включён в цену' : designRate == null ? '—' : money(designCharge(draft))}</b></div>` : ''}` : ''}
-      ${isOwner && product && !missingPrice ? orderCostsHtml(calcOrder(details, draft, costs)) : ''}`;
-    fields.product.setCustomValidity(missingPrice ? priceMessage : '');
+
+    const clientTotalAvailable = price != null && (!missingDesignRate || designIncluded);
+    const total = clientTotalAvailable ? money(orderSum(draft)) : '—';
+    if (totals.textContent !== total) totals.textContent = total;
+    fields.product.setCustomValidity(missingPrice ? priceMessage : product ? '' : 'Выберите товар.');
+    updateError(fields.product, attemptedSubmit || Boolean(missingPrice));
+    if (summary) summary.innerHTML = product ? `
+      <div class="kv"><span>Товар × ${qty}</span><b>${price == null ? '—' : money(price) + ' / шт.'}</b></div>
+      ${fields.design.checked ? `<div class="kv"><span>Дизайн для клиента × ${designs}</span><b>${designIncluded ? 'Включён в цену' : designRate == null ? '—' : money(designCharge(draft))}</b></div>` : ''}
+      ${missingPrice ? '' : orderCostsHtml(calcOrder(details, draft, costs))}`
+      : '<p class="muted">Выберите товар, чтобы увидеть расчёт.</p>';
   };
 
+  const updateField = field => {
+    if (field === fields.buyer) {
+      field.setCustomValidity(field.value.trim() ? '' : 'Укажите имя покупателя или название компании.');
+    } else if (field === fields.qty || field === designQty) {
+      field.setCustomValidity('');
+      if (!field.disabled && !field.validity.valid) {
+        field.setCustomValidity('Введите целое количество от 1 до 2 147 483 647.');
+      }
+    }
+    updateError(field);
+  };
+
+  bindOrderEditorPicker(fields.contact);
+  bindOrderEditorPicker(fields.product);
   fields.contact.addEventListener('change', () => {
     const contact = contacts.find(c => String(c.id) === fields.contact.value);
     if (contact) {
       fields.buyer.value = contact.name || '';
       fields.link.value = contact.link || '';
     }
-    fields.buyer.setCustomValidity('');
+    updateField(fields.buyer);
   });
-  fields.buyer.addEventListener('input', () => fields.buyer.setCustomValidity(''));
+  fields.buyer.addEventListener('input', () => updateField(fields.buyer));
+  fields.due.addEventListener('input', () => updateField(fields.due));
   fields.product.addEventListener('change', updateSummary);
-  fields.qty.addEventListener('input', updateSummary);
-  designQty.addEventListener('input', updateSummary);
-  bindDesignToggle(fields.design, $('cDesignFields'), designQty, updateSummary);
+  for (const field of [fields.qty, designQty]) {
+    field.addEventListener('input', () => {
+      updateField(field);
+      updateSummary();
+    });
+  }
+  const updateDesign = () => {
+    const enabled = fields.design.checked;
+    designFields.classList.toggle('is-open', enabled);
+    designFields.inert = !enabled;
+    designFields.setAttribute('aria-hidden', String(!enabled));
+    designQty.disabled = !enabled;
+    designQty.required = enabled;
+    updateField(designQty);
+    updateSummary();
+  };
+  fields.design.addEventListener('change', updateDesign);
+  updateDesign();
 
   form.addEventListener('submit', async event => {
     event.preventDefault();
     if (submit.disabled) return;
-    const buyer = fields.buyer.value.trim();
-    if (!buyer) {
-      fields.buyer.setCustomValidity('Укажите имя покупателя или название компании.');
-      fields.buyer.reportValidity();
+    attemptedSubmit = true;
+    updateSummary();
+    validatedFields.forEach(updateField);
+    const invalid = validatedFields.find(field => !field.disabled && !field.validity.valid);
+    if (invalid) {
+      invalid.focus();
       return;
     }
     const product = selectedProduct();
@@ -693,16 +1307,12 @@ async function calc() {
         product_id: product.id, product_name: product.name,
         qty: fields.qty.valueAsNumber, price_per_unit: Number(product.sale_price),
         design_qty: fields.design.checked ? designQty.valueAsNumber : 0,
-        due_date: fields.due.value || null, buyer_name: buyer,
+        due_date: fields.due.value || null, buyer_name: fields.buyer.value.trim(),
         buyer_link: fields.link.value.trim(), contact_id: fields.contact.value || null,
         note: fields.note.value.trim(), stage: 'new', manager_id: me.user_id
       });
-      toast(created?.order_no == null ? 'Заказ создан' : 'Заказ № ' + created.order_no + ' создан');
-      if (form.isConnected) {
-        orderQ = '';
-        orderStage = '';
-        location.hash = 'orders';
-      }
+      if (form.isConnected) showCreatedOrder(created);
+      else toast(created?.order_no == null ? 'Заказ создан' : 'Заказ № ' + created.order_no + ' создан');
     } catch (err) {
       message.textContent = 'Не удалось создать заказ. ' + err.message;
       message.hidden = false;
@@ -714,37 +1324,150 @@ async function calc() {
 }
 
 // ---------- заказы ----------
+const ORDER_SCOPES = [['all', 'Все'], ['mine', 'Мои'], ['today', 'На сегодня'], ['late', 'Просрочено']];
+function matchesOrderScope(order, scope, todayKey) {
+  if (scope === 'mine') return order.manager_id === me.user_id;
+  if (scope === 'all') return true;
+  if (!order.due_date || order.stage === DONE || order.stage === 'cancelled') return false;
+  return scope === 'today' ? order.due_date === todayKey : order.due_date < todayKey;
+}
+function visibleOrders() {
+  const query = orderQ.toLowerCase().trim().replace(/ё/g, 'е');
+  const terms = query ? query.split(/\s+/) : [];
+  const todayKey = orderDateKey();
+  return orderCache.filter(order => {
+    if (!matchesOrderScope(order, orderScope, todayKey) || (orderStage && order.stage !== orderStage)) return false;
+    const haystack = [order.product_name, order.buyer_name, orderNo(order), order.buyer_link]
+      .join(' ').toLowerCase().replace(/ё/g, 'е');
+    return terms.every(term => haystack.includes(term));
+  });
+}
+function getOrderNeighbors(id) {
+  const rows = route === 'orders' ? visibleOrders() : route === 'funnel' ? boardVisibleOrders() : [];
+  const index = rows.findIndex(order => order.id === id);
+  return index < 0 ? { previous: null, next: null } : { previous: rows[index - 1] ?? null, next: rows[index + 1] ?? null };
+}
+function showCreatedOrder(order) {
+  orderQ = '';
+  orderStage = '';
+  orderScope = 'all';
+  createdOrder = order?.id ? order : null;
+  if (!createdOrder) toast('Заказ создан');
+  location.hash = 'orders';
+}
 async function orders() {
-  orderCache = await q('orders', 'select=*&order=created_at.desc,order_no.desc');
-  $('main').innerHTML = `<div class="ph"><div><h2>Заказы</h2><p>Сначала новые по дате создания. Нажмите на заказ, чтобы открыть его.</p></div>${newOrderLink}</div>
-    <div class="card flush">
-      <div class="toolbar">
-        <input id="oSearch" placeholder="Поиск: товар, покупатель, номер" value="${esc(orderQ)}" oninput="orderQ=this.value;paintOrders()" style="max-width:320px">
-        <select id="oStage" onchange="orderStage=this.value;paintOrders()" style="max-width:220px"><option value="">Все статусы</option>${ALL_STAGES.map(([k, l]) => `<option value="${k}"${k === orderStage ? ' selected' : ''}>${l}</option>`).join('')}</select>
+  const rows = await q('orders', 'select=*&order=created_at.desc,order_no.desc');
+  if (route !== 'orders') return;
+  orderCache = rows;
+  const created = createdOrder;
+  createdOrder = null;
+  $('main').innerHTML = `<section class="orders-page">
+    <div class="ph orders-heading"><div><h2>Заказы</h2></div>${newOrderLink}</div>
+    ${created ? `<div id="orderCreated" class="order-created">
+      <div class="order-created-label" role="status">${lineIcon('M5 12l5 5L19 8')}<strong>Заказ ${orderNo(created)} создан</strong></div>
+      <button type="button" class="order-link" id="openCreated">Открыть заказ</button>
+      <button type="button" class="order-icon-button" id="dismissCreated" aria-label="Скрыть сообщение">${lineIcon('M6 6l12 12M18 6L6 18')}</button>
+    </div>` : ''}
+    <div class="orders-panel">
+      <div class="orders-controls">
+        <div class="orders-search">
+          ${lineIcon('M21 21l-4.3-4.3 M19 11a8 8 0 1 1-16 0 8 8 0 0 1 16 0')}
+          <input type="search" id="oSearch" aria-label="Поиск заказов" placeholder="Номер, клиент или товар" value="${esc(orderQ)}" autocomplete="off">
+        </div>
+        <select id="oStage" aria-label="Фильтр по статусу"><option value="">Все статусы</option>${ALL_STAGES.map(([k, l]) => `<option value="${k}"${k === orderStage ? ' selected' : ''}>${l}</option>`).join('')}</select>
       </div>
-      <div class="tbl-wrap"><table>
-        <thead><tr><th>Номер</th><th>Срок</th><th>Товар</th><th>Кол-во</th><th>Сумма</th><th>Покупатель</th><th>Менеджер</th><th>Статус</th>${me.role === 'owner' ? '<th></th>' : ''}</tr></thead>
+      <div class="orders-quick-row">
+        <div class="orders-filters" role="group" aria-label="Быстрые фильтры">
+          ${ORDER_SCOPES.map(([key, label]) => `<button type="button" data-order-scope="${key}" aria-pressed="${orderScope === key}">${label}</button>`).join('')}
+        </div>
+        <span id="ordersMatchCount" class="orders-match-count" aria-live="polite"></span>
+      </div>
+      <div id="ordersResults" class="tbl-wrap"><table class="orders-table${me.role === 'owner' ? ' orders-table-owner' : ''}">
+        <thead><tr><th scope="col">Номер</th><th scope="col">Клиент</th><th scope="col">Товар</th><th scope="col">Срок</th><th scope="col">Сумма</th><th scope="col">Статус</th>${me.role === 'owner' ? '<th scope="col" aria-label="Действия"></th>' : ''}</tr></thead>
         <tbody id="ordersBody"></tbody>
       </table></div>
-    </div>`;
-  paintOrders();
+      <div id="ordersEmpty" class="orders-empty" hidden></div>
+    </div>
+  </section>`;
+  $('oSearch').addEventListener('input', event => { orderQ = event.target.value; paintOrders(); });
+  $('oStage').addEventListener('change', event => { orderStage = event.target.value; paintOrders(); });
+  document.querySelector('.orders-filters').addEventListener('click', event => {
+    const button = event.target.closest('[data-order-scope]');
+    if (!button) return;
+    orderScope = button.dataset.orderScope;
+    paintOrders();
+  });
+  $('ordersBody').addEventListener('click', event => {
+    const row = event.target.closest('[data-order-row]');
+    if (!row || event.target.closest('select, a')) return;
+    if (event.target.closest('[data-delete-order]')) {
+      deleteOrder(row.dataset.orderRow);
+      return;
+    }
+    const button = row.querySelector('[data-order-id]');
+    openOrder(row.dataset.orderRow, button);
+  });
+  $('ordersBody').addEventListener('change', event => {
+    const select = event.target.closest('[data-stage-order]');
+    if (select) setStage(select.dataset.stageOrder, select.value);
+  });
+  $('openCreated')?.addEventListener('click', event => openOrder(created.id, event.currentTarget));
+  $('dismissCreated')?.addEventListener('click', () => {
+    $('orderCreated')?.remove();
+    $('oSearch')?.focus({ preventScroll: true });
+  });
+  paintOrders(created?.id);
 }
-function paintOrders() {
-  const s = (orderQ || '').trim().toLowerCase();
-  const rows = orderCache.filter(o => (!orderStage || o.stage === orderStage) &&
-    (!s || [o.product_name, o.buyer_name, orderNo(o)].some(v => String(v || '').toLowerCase().includes(s))));
-  $('ordersBody').innerHTML = rows.map(o => `<tr class="orow" style="cursor:pointer" onclick="if(!event.target.closest('select,button,a'))openOrder('${o.id}')">
-      <td class="c-no"><span class="pill brand">${orderNo(o)}</span></td>
-      <td class="c-due">${esc(o.due_date || '—')}</td>
-      <td class="c-prod">${esc(o.product_name)}<span class="m-buyer"> · ${esc(o.buyer_name || "")}</span></td>
-      <td class="c-qty">${o.qty}</td>
-      <td class="c-sum"><b>${money(orderSum(o))}</b></td>
-      <td class="c-buyer">${esc(o.buyer_name)}${o.buyer_link ? ` <a href="${esc(linkHref(o.buyer_link))}" target="_blank" rel="noopener">ссылка</a>` : ''}</td>
-      <td class="c-mgr muted">${esc(teamName(o.manager_id))}</td>
-      <td class="c-stage"><select class="inline" onchange="setStage('${o.id}',this.value)">${ALL_STAGES.map(([k, l]) => `<option value="${k}"${k === o.stage ? ' selected' : ''}>${l}</option>`).join('')}</select></td>
-      ${me.role === 'owner' ? `<td class="c-del"><button class="danger x" aria-label="Удалить заказ ${orderNo(o)}" onclick="deleteOrder('${o.id}')">×</button></td>` : ''}
-    </tr>`).join('') || `<tr><td colspan="9" class="empty">Заказов не найдено</td></tr>`;
+function orderRow(order, highlightId) {
+  const deadline = orderDeadline(order);
+  const ownerName = me.role === 'owner' && order.manager_id ? teamName(order.manager_id) : '';
+  const count = num(order.qty);
+  const designs = num(order.design_qty);
+  const id = esc(order.id);
+  return `<tr class="order-record${order.id === highlightId ? ' order-record-new' : ''}" data-order-row="${id}">
+    <td class="order-number"><button type="button" id="order-${id}" data-order-id="${id}" class="order-number-button" aria-label="Открыть заказ ${orderNo(order)}">${orderNo(order)}</button></td>
+    <td class="order-person"><div class="order-person-name"><strong>${esc(order.buyer_name || 'Клиент не указан')}</strong>
+      ${order.buyer_link ? `<a href="${esc(linkHref(order.buyer_link))}" class="order-contact-link" target="_blank" rel="noopener" aria-label="Переписка с клиентом" title="Переписка с клиентом">${lineIcon('M13 5h6v6M19 5l-8 8M18 13v5H6V6h5')}</a>` : ''}
+      </div>${ownerName && ownerName !== '—' ? `<small>${esc(ownerName)}</small>` : ''}</td>
+    <td class="order-item"><span>${esc(order.product_name || 'Товар не указан')}</span><small>${count} шт.${designs ? ' · Дизайн ' + designs : ''}</small></td>
+    <td class="order-due${deadline.tone ? ' order-due-' + deadline.tone : ''}"><span>${esc(deadline.date)}</span>${deadline.label ? `<small>${esc(deadline.label)}</small>` : ''}</td>
+    <td class="order-amount">${money(orderSum(order))}</td>
+    <td class="order-status"><div class="order-status-control" style="--stage-color:${SC[order.stage] || 'var(--muted)'}">
+      <span class="order-status-dot" aria-hidden="true"></span>
+      <span class="order-status-mobile" aria-hidden="true">${esc(stageName(order.stage))}</span>
+      <select data-stage-order="${id}" aria-label="Статус заказа ${orderNo(order)}">
+        ${ALL_STAGES.map(([key, label]) => `<option value="${key}"${order.stage === key ? ' selected' : ''}>${label}</option>`).join('')}
+      </select>
+    </div></td>
+    ${me.role === 'owner' ? `<td class="order-delete"><button type="button" class="order-icon-button order-delete-button" data-delete-order aria-label="Удалить заказ ${orderNo(order)}" title="Удалить заказ">${lineIcon('M6 7h12M9 7V4h6v3m2 0-1 13H8L7 7m3 4v5m4-5v5')}</button></td>` : ''}
+  </tr>`;
 }
+function paintOrders(highlightId) {
+  const body = $('ordersBody');
+  if (!body) return;
+  const activeStage = document.activeElement?.dataset.stageOrder;
+  const rows = visibleOrders();
+  document.querySelectorAll('[data-order-scope]').forEach(button => {
+    button.setAttribute('aria-pressed', String(button.dataset.orderScope === orderScope));
+  });
+  $('ordersMatchCount').textContent = `${rows.length} ${{one:'заказ',few:'заказа',many:'заказов'}[pluralRu.select(rows.length)] || 'заказов'}`;
+  $('ordersResults').hidden = !rows.length;
+  const empty = $('ordersEmpty');
+  empty.hidden = Boolean(rows.length);
+  if (!rows.length) {
+    const title = orderCache.length ? 'Заказов по этим фильтрам нет' : 'Заказов пока нет';
+    empty.innerHTML = `${lineIcon(ICON.orders)}<p>${title}</p>${orderCache.length ? '<button type="button" class="ghost" id="resetOrderFilters">Сбросить фильтры</button>' : ''}`;
+    $('resetOrderFilters')?.addEventListener('click', () => {
+      orderScope = 'all'; orderQ = ''; orderStage = '';
+      $('oSearch').value = ''; $('oStage').value = '';
+      paintOrders();
+      $('oSearch').focus();
+    });
+  }
+  body.innerHTML = rows.map(o => orderRow(o, highlightId)).join('');
+  if (activeStage) [...body.querySelectorAll('[data-stage-order]')].find(el => el.dataset.stageOrder === activeStage)?.focus({ preventScroll: true });
+}
+
 async function removeRow(table, id) {
   if (!confirm('Удалить запись?')) return;
   try { await del(table, id); toast('Удалено'); rerender(); } catch (err) { toast(err.message, true); }
