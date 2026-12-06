@@ -411,15 +411,16 @@ async function readAll() {
 // ---------- расчёт заказа ----------
 // Себестоимость = (себестоимость + доставка) × кол-во + доп. статьи.
 // Реклама = % от суммы заказа. Плата менеджера = ₽ за шт. или % от суммы.
-function calcOrder(p, qty, price, costs, designTotal = 0) {
+function calcOrder(p, qty, price, costs, designTotal = 0, includeDelivery = true) {
   const amount = qty * price + designTotal;
-  if (!p) return { amount, cost: 0, ad: 0, fee: 0, profit: amount };
+  if (!p) return { amount, cost: 0, delivery: 0, ad: 0, fee: 0, profit: amount };
   const extra = (costs || []).filter(c => c.product_id === p.id)
     .reduce((s, c) => s + (c.per_unit ? num(c.amount) * qty : num(c.amount)), 0);
-  const cost = qty * (num(p.unit_cost) + num(p.delivery_cost)) + extra;
+  const delivery = includeDelivery && qty > 0 ? Math.max(0,num(p.delivery_cost)) : 0;
+  const cost = qty * num(p.unit_cost) + extra + delivery;
   const ad = amount * num(p.ad_percent) / 100;
   const fee = p.manager_fee_type === 'percent' ? amount * num(p.manager_fee_value) / 100 : num(p.manager_fee_value) * qty;
-  return { amount, cost, ad, fee, profit: amount - cost - ad - fee };
+  return { amount, cost, delivery, ad, fee, profit: amount - cost - ad - fee };
 }
 // Only an employee with the manager role earns commission and design pay.
 // The owner receives business profit; the owner's orders have no payroll expense.
@@ -428,9 +429,9 @@ function orderAssigneeRole(id) {
   if (id === me?.user_id) return me.role;
   return teamCache.find(t => t.user_id === id)?.role ?? null;
 }
-function orderLineEconomics(o, products, costs, snapshot = null, preview = false) {
+function orderLineEconomics(o, products, costs, snapshot = null, preview = false, includeDelivery = true) {
   const product = products.find(x => x.id === o.product_id);
-  const e = calcOrder(product, num(o.qty), num(o.price_per_unit), costs, designSum(o));
+  const e = calcOrder(product, num(o.qty), num(o.price_per_unit), costs, designSum(o), includeDelivery);
   const role = orderAssigneeRole(o.manager_id);
   const eligible = o.stage !== 'cancelled' && Boolean(o.manager_id) &&
     (role === 'manager' || (role == null && snapshot?.manager === o.manager_id));
@@ -471,12 +472,23 @@ function orderLineSnapshot(snapshot,line,index){
   if(index)return snapshot.extra?.[line.line_id]||null;
   return snapshot.base_fee==null?snapshot:{...snapshot,fee:snapshot.base_fee,design:snapshot.base_design};
 }
+// One parcel per order. Assign the maximum configured delivery to one line
+// so the per-product report and the order totals reconcile exactly.
+function deliveryLineIndex(lines,products){
+  let max=0,index=-1;
+  lines.forEach((line,i)=>{
+    const rate=num(products.find(p=>p.id===line.product_id)?.delivery_cost);
+    if(num(line.qty)>0&&rate>max){max=rate;index=i;}
+  });
+  return index;
+}
 function orderEconomics(o,products,costs,snapshot=null,preview=false){
-  return orderLines(o).reduce((total,line,index)=>{
-    const v=orderLineEconomics(line,products,costs,orderLineSnapshot(snapshot,line,index),preview);
-    for(const k of ['amount','cost','ad','fee','designPay','profit'])total[k]+=v[k];
+  const lines=orderLines(o),deliveryIndex=deliveryLineIndex(lines,products);
+  return lines.reduce((total,line,index)=>{
+    const v=orderLineEconomics(line,products,costs,orderLineSnapshot(snapshot,line,index),preview,index===deliveryIndex);
+    for(const k of ['amount','cost','delivery','ad','fee','designPay','profit'])total[k]+=v[k];
     return total;
-  },{amount:0,cost:0,ad:0,fee:0,designPay:0,profit:0});
+  },{amount:0,cost:0,delivery:0,ad:0,fee:0,designPay:0,profit:0});
 }
 async function supportsOrderExtras(){
   try{await q('orders','select=extra_items,price_tier_snapshot,customer_source&limit=0');return true;}catch{return false;}
@@ -956,7 +968,8 @@ function renderOrderDrawer(o, isOwner, products, costs, tariff, opener, payrollS
         ${eco ? `<section class="order-drawer-section" aria-labelledby="orderEconomicsHeading">
           <h3 id="orderEconomicsHeading">Экономика заказа</h3>
           <div id="mOrderEconomics" class="order-drawer-economics">
-            <div class="kv"><span>Себестоимость и доставка</span><b>− ${money(eco.cost)}</b></div>
+            <div class="kv"><span>Себестоимость</span><b>− ${money(eco.cost-eco.delivery)}</b></div>
+            <div class="kv"><span>Доставка за весь заказ</span><b>− ${money(eco.delivery)}</b></div>
             <div class="kv"><span>Реклама</span><b>− ${money(eco.ad)}</b></div>
             <div class="kv"><span>Менеджеру за заказ</span><b>− ${money(eco.fee - eco.designPay)}</b></div>
             <div class="kv"><span>Менеджеру за дизайн</span><b>− ${money(eco.designPay)}</b></div>
@@ -1011,8 +1024,9 @@ function renderOrderDrawer(o, isOwner, products, costs, tariff, opener, payrollS
     if (eco && valid) {
       const draft = {...updated, stage:stageField.value, manager_id:$('mManager')?.value || null};
       const current = orderEconomics(draft, products, costs, payrollSnapshot, true);
-      const [cost, ad, fee, designPay, profit] = $('mOrderEconomics').querySelectorAll('b');
-      cost.textContent = '− ' + money(current.cost);
+      const [cost, delivery, ad, fee, designPay, profit] = $('mOrderEconomics').querySelectorAll('b');
+      cost.textContent = '− ' + money(current.cost-current.delivery);
+      delivery.textContent = '− ' + money(current.delivery);
       ad.textContent = '− ' + money(current.ad);
       fee.textContent = '− ' + money(current.fee - current.designPay);
       designPay.textContent = '− ' + money(current.designPay);
@@ -1412,7 +1426,8 @@ async function calc() {
     updateError(fields.product, attemptedSubmit || Boolean(missingPrice));
     if (summary) summary.innerHTML = product ? `
       ${orderLines(draft).map(line=>`<div class="kv"><span>${esc(line.product_name||'Товар')} × ${num(line.qty)}${num(line.design_qty)?' · дизайн × '+num(line.design_qty):''}</span><b>${money(lineSum(line))}</b></div>`).join('')}
-      ${details && !missingPrice && extra.valid ? `<div class="kv"><span>Себестоимость и доставка</span><b>${money(result.cost)}</b></div>
+      ${details && !missingPrice && extra.valid ? `<div class="kv"><span>Себестоимость</span><b>${money(result.cost-result.delivery)}</b></div>
+      <div class="kv"><span>Доставка за весь заказ</span><b>${money(result.delivery)}</b></div>
       <div class="kv"><span>Реклама</span><b>${money(result.ad)}</b></div>
       <div class="kv"><span>Менеджеру за заказ</span><b>${money(result.fee-result.designPay)}</b></div>
       <div class="kv"><span>Менеджеру за дизайн</span><b>${money(result.designPay)}</b></div>
@@ -1899,7 +1914,7 @@ function productFields(id, p, tierEnabled=false) {
     </div></section>
     <section class="product-group"><h4>${lineIcon(ICON.finance)}<span>Себестоимость и доставка</span></h4><div class="form product-grid">
       <label>Себестоимость за шт., ₽${nf('pc_' + id, p.unit_cost)}</label>
-      <label>Доставка за шт., ₽${nf('pd_' + id, p.delivery_cost)}</label>
+      <label>Доставка за заказ, ₽${nf('pd_' + id, p.delivery_cost)}<small class="muted">Один раз на весь заказ, независимо от тиража.</small></label>
     </div></section>
     <section class="product-group"><h4>${lineIcon(ICON.reports)}<span>Реклама и оплата менеджера</span></h4><div class="form product-grid product-grid-three">
       <label>Реклама, % от суммы заказа${nf('pa_' + id, p.ad_percent)}</label>
@@ -2204,9 +2219,10 @@ async function reports() {
   const byProduct = Object.create(null);
   orders.filter(o => o.stage !== 'cancelled').forEach(o => {
     const counted=new Set();
-    orderLines(o).forEach((line,index)=>{
+    const lines=orderLines(o),deliveryIndex=deliveryLineIndex(lines,products);
+    lines.forEach((line,index)=>{
       const k=line.product_name||'—';
-      const e=orderLineEconomics(line,products,costs,orderLineSnapshot(payrollEco.data?.[o.id],line,index));
+      const e=orderLineEconomics(line,products,costs,orderLineSnapshot(payrollEco.data?.[o.id],line,index),false,index===deliveryIndex);
       byProduct[k] ||= {n:0,qty:0,amount:0,profit:0};
       if(!counted.has(k)){byProduct[k].n++;counted.add(k);}
       byProduct[k].qty+=num(line.qty);byProduct[k].amount+=e.amount;byProduct[k].profit+=e.profit;
