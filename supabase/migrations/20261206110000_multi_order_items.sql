@@ -410,5 +410,41 @@ revoke all on function olivka_private.validate_extra_items(),olivka_private.sync
   olivka_private.payroll_sync_order(public.orders,boolean,boolean),olivka_private.payroll_report_totals() from public,anon,authenticated;
 revoke all on function public.olivka_payroll_order_economics(uuid) from public,anon,authenticated;
 grant execute on function public.olivka_payroll_order_economics(uuid) to authenticated;
+-- Consolidate the explicitly approved sticker tariff. Never overwrite an existing
+-- consolidated product. Only archive matching legacy variants with identical settings
+-- and no additional cost rows. Existing orders and their product references stay intact.
+do $
+declare created_id uuid; archived_count integer;
+begin
+  lock table public.products in share row exclusive mode;
+  if exists(select 1 from public.products where lower(trim(name))=lower('Штучные стикеры')) then
+    raise notice 'Штучные стикеры уже существуют; не меняем товар и не архивируем старые карточки';
+    return;
+  end if;
+  insert into public.products(name,sale_price,unit_cost,delivery_cost,ad_percent,manager_fee_type,manager_fee_value,design_price,design_included,active,price_tiers,manager_inbound_percent,manager_found_percent)
+  values('Штучные стикеры',70,20,0,5,'percent',5,500,false,true,
+    '[{"min":1,"price":70},{"min":50,"price":40},{"min":100,"price":37},{"min":150,"price":36},{"min":200,"price":35},{"min":300,"price":30},{"min":500,"price":27},{"min":1000,"price":25}]'::jsonb,5,10)
+  returning id into created_id;
+  with expected as (
+    select regexp_replace(lower(v.prefix||' '||t.suffix),'[[:space:]]+','','g') as normalized_name,
+      v.fee,t.price
+    from (values ('ЛП пак',10),('пак',5)) v(prefix,fee)
+    cross join (values ('из 1 до 50шт',70),('от 50 до 100 шт',40),('от 100 до 150 шт',37),
+      ('от 150 до 200 шт',36),('от 200 до 300 шт',35),('от 300 до 500 шт',30),
+      ('от 500 до 1000 шт',27),('от 1000 шт',25)) t(suffix,price)
+  )
+  update public.products p set active=false
+  from expected e
+  where p.id<>created_id and p.active and regexp_replace(lower(trim(p.name)),'[[:space:]]+','','g')=e.normalized_name
+    and p.sale_price=e.price and p.unit_cost=20 and p.delivery_cost=0 and p.ad_percent=5
+    and p.manager_fee_type::text='percent' and p.manager_fee_value=e.fee and p.design_price=500
+    and p.design_included is false and p.price_tiers='[]'::jsonb
+    and p.manager_inbound_percent is null and p.manager_found_percent is null
+    and not exists(select 1 from public.product_costs c where c.product_id=p.id);
+  get diagnostics archived_count=row_count;
+  raise notice 'Создан тарифный товар; архивировано совпадающих карточек: %',archived_count;
+end;
+$;
+
 notify pgrst,'reload schema';
 commit;
