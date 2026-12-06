@@ -496,6 +496,7 @@ async function pricedCatalog(){
     q('product_list','select=id,name,sale_price,design_price,design_included&active=eq.true&order=name'),
     payrollSafe('olivka_catalog_price_tiers',{})
   ]);
+  if(prices.error && await supportsOrderExtras())throw Error('Не удалось загрузить тарифы по тиражу: '+prices.error);
   return rows.map(p=>({...p,price_tiers:prices.data?.[p.id]||[]}));
 }
 const newOrderLink = `<a class="order-action" href="#calc">${lineIcon(ICON.plus)}<span>Новый заказ</span></a>`;
