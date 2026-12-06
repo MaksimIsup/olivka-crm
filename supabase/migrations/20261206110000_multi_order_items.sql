@@ -1,17 +1,111 @@
--- Multiple products in one order. Requires manager payroll migration 20261206010000.
+-- Combined: multiple products, quantity tiers and manager fee by customer source.
+-- Requires manager payroll migration 20261206010000.
 begin;
 lock table public.orders in share row exclusive mode;
 lock table public.monthly_reports in share row exclusive mode;
 do $$
 begin
   if to_regclass('olivka_private.payroll_orders') is null
-     or to_regprocedure('olivka_private.payroll_sync_order(public.orders,boolean,boolean)') is null then
+     or to_regprocedure('olivka_private.payroll_sync_order(public.orders,boolean,boolean)') is null
+     or to_regprocedure('olivka_private.can_set_catalog_prices()') is null then
     raise exception 'Сначала установите миграцию зарплаты 20261206010000_manager_payroll.sql';
   end if;
 end;
 $$;
 
 alter table public.orders add column if not exists extra_items jsonb not null default '[]'::jsonb;
+alter table public.orders add column if not exists price_tier_snapshot jsonb not null default '[]'::jsonb;
+alter table public.orders add column if not exists customer_source text check(customer_source in ('inbound','found'));
+alter table public.products add column if not exists price_tiers jsonb not null default '[]'::jsonb;
+alter table public.products add column if not exists manager_inbound_percent numeric;
+alter table public.products add column if not exists manager_found_percent numeric;
+
+-- Thresholds have implicit upper limits (next minimum minus one).
+create or replace function olivka_private.tier_price(tiers jsonb,qty numeric,base numeric)
+returns numeric language sql immutable set search_path='' as $
+  select coalesce((select (v->>'price')::numeric from jsonb_array_elements(coalesce(tiers,'[]'::jsonb)) v
+    where (v->>'min')::numeric<=qty order by (v->>'min')::numeric desc limit 1),base)
+$;
+
+create or replace function olivka_private.guard_tier_catalog()
+returns trigger language plpgsql security definer set search_path='' as $
+declare j jsonb; threshold numeric; price numeric; prev numeric:=0; canonical jsonb:='[]'::jsonb;
+begin
+  if tg_op='INSERT' then
+    if (new.price_tiers<>'[]'::jsonb or new.manager_inbound_percent is not null or new.manager_found_percent is not null)
+      and not olivka_private.can_set_catalog_prices() then raise exception 'Тарифы меняет только владелец' using errcode='42501'; end if;
+  elsif (new.price_tiers is distinct from old.price_tiers or new.manager_inbound_percent is distinct from old.manager_inbound_percent or new.manager_found_percent is distinct from old.manager_found_percent)
+    and not olivka_private.can_set_catalog_prices() then raise exception 'Тарифы меняет только владелец' using errcode='42501';
+  end if;
+  if jsonb_typeof(new.price_tiers)<>'array' or jsonb_array_length(new.price_tiers)>100 then raise exception 'Некорректная сетка цен'; end if;
+  if (new.manager_inbound_percent is null) <> (new.manager_found_percent is null)
+    or (new.manager_inbound_percent is not null and (new.manager_inbound_percent not between 0 and 100 or new.manager_found_percent not between 0 and 100)) then
+    raise exception 'Укажите оба процента от 0 до 100 или оставьте оба пустыми';
+  end if;
+  for j in select value from jsonb_array_elements(new.price_tiers) order by (value->>'min')::numeric loop
+    threshold:=(j->>'min')::numeric;price:=(j->>'price')::numeric;
+    if threshold is null or threshold<>trunc(threshold) or threshold<=prev or threshold>2147483647
+       or (prev=0 and threshold<>1) or price is null or price<=0 or price>1000000000 or price<>round(price,2) then
+      raise exception 'Сетка должна начинаться с 1; тиражи уникальны, цены положительны';
+    end if;
+    canonical:=canonical||jsonb_build_array(jsonb_build_object('min',threshold,'price',price));prev:=threshold;
+  end loop;
+  new.price_tiers:=canonical;
+  if jsonb_array_length(canonical)>0 then new.sale_price:=(canonical->0->>'price')::numeric;end if;
+  return new;
+end;
+$;
+drop trigger if exists olivka_guard_tier_catalog on public.products;
+create trigger olivka_guard_tier_catalog before insert or update on public.products for each row execute function olivka_private.guard_tier_catalog();
+
+-- Customer price schedule is public to authenticated CRM staff; commission settings stay in the owner's catalog.
+create or replace function public.olivka_catalog_price_tiers()
+returns jsonb language plpgsql stable security definer set search_path='' as $
+declare result jsonb;
+begin
+  if auth.uid() is null or not exists(select 1 from public.profiles where user_id=auth.uid() and role in ('owner','manager')) then raise exception 'Нет доступа' using errcode='42501';end if;
+  select coalesce(jsonb_object_agg(id::text,price_tiers),'{}'::jsonb) into result from public.products where active;
+  return result;
+end;
+$;
+revoke all on function public.olivka_catalog_price_tiers() from public,anon,authenticated;
+grant execute on function public.olivka_catalog_price_tiers() to authenticated;
+
+-- Runs after the original catalog-price trigger. Freeze the entire schedule on creation,
+-- so editing quantity later uses the original schedule, not a changed catalog.
+create or replace function olivka_private.apply_order_tiers()
+returns trigger language plpgsql security definer set search_path='' as $
+begin
+  if tg_op='INSERT' then
+    select price_tiers into new.price_tier_snapshot from public.products where id=new.product_id;
+    new.price_tier_snapshot:=coalesce(new.price_tier_snapshot,'[]'::jsonb);
+    new.customer_source:=coalesce(new.customer_source,'inbound');
+  else
+    if new.customer_source is distinct from old.customer_source then raise exception 'Источник клиента фиксируется при создании заказа';end if;
+    if new.product_id is distinct from old.product_id then
+      select price_tiers into new.price_tier_snapshot from public.products where id=new.product_id;
+      new.price_tier_snapshot:=coalesce(new.price_tier_snapshot,'[]'::jsonb);
+    else new.price_tier_snapshot:=old.price_tier_snapshot;end if;
+  end if;
+  new.price_per_unit:=olivka_private.tier_price(new.price_tier_snapshot,new.qty,new.price_per_unit);
+  return new;
+end;
+$;
+drop trigger if exists zz_olivka_apply_order_tiers on public.orders;
+create trigger zz_olivka_apply_order_tiers before insert or update on public.orders for each row execute function olivka_private.apply_order_tiers();
+
+create or replace function olivka_private.has_source_fee(p public.products,source text)
+returns boolean language sql immutable set search_path='' as $
+  select coalesce(source in ('inbound','found') and p.manager_inbound_percent is not null and p.manager_found_percent is not null,false)
+$;
+create or replace function olivka_private.source_fee(p public.products,source text)
+returns numeric language sql immutable set search_path='' as $
+  select case when olivka_private.has_source_fee(p,source) then case when source='found' then p.manager_found_percent else p.manager_inbound_percent end
+    else coalesce(p.manager_fee_value,0) end
+$;
+revoke all on function olivka_private.tier_price(jsonb,numeric,numeric),olivka_private.guard_tier_catalog(),
+  olivka_private.apply_order_tiers(),olivka_private.has_source_fee(public.products,text),olivka_private.source_fee(public.products,text) from public,anon,authenticated;
+
 create table if not exists olivka_private.extra_payroll(
   order_id uuid primary key,
   items jsonb not null default '{}'::jsonb,
@@ -26,7 +120,7 @@ begin
   for grantee in select rolname from pg_catalog.pg_roles where rolname in ('authenticated','service_role') loop
     foreach privilege in array array['SELECT','INSERT','UPDATE'] loop
       if pg_catalog.has_column_privilege(grantee,'public.orders','qty',privilege) then
-        execute format('grant %s (extra_items) on public.orders to %I',privilege,grantee);
+        execute format('grant %s (extra_items,price_tier_snapshot,customer_source) on public.orders to %I',privilege,grantee);
       end if;
     end loop;
   end loop;
@@ -41,7 +135,7 @@ declare
   item jsonb; prior jsonb; normalized jsonb:='[]'::jsonb;
   line uuid; pid uuid; qty numeric; designs numeric;
   prod public.products%rowtype; price numeric; design_rate numeric;
-  included boolean; label text; seen uuid[]:='{}'::uuid[];
+  included boolean; label text; seen uuid[]:='{}'::uuid[]; tiers jsonb;
 begin
   if tg_op='UPDATE' and new.extra_items is not distinct from old.extra_items then return new; end if;
   if new.extra_items is null or jsonb_typeof(new.extra_items)<>'array'
@@ -65,22 +159,23 @@ begin
     select * into prod from public.products where id=pid;
     if prior is not null then
       if (prior->>'product_id')::uuid is distinct from pid then raise exception 'Чтобы заменить товар, удалите позицию и добавьте новую'; end if;
-      label:=prior->>'product_name'; price:=(prior->>'price_per_unit')::numeric;
+      label:=prior->>'product_name'; price:=(prior->>'price_per_unit')::numeric; tiers:=coalesce(prior->'price_tier_snapshot','[]'::jsonb);
       included:=coalesce((prior->>'design_included')::boolean,false);
       design_rate:=(prior->>'design_price_per_unit')::numeric;
       if not included and designs>0 and design_rate is null then design_rate:=prod.design_price; end if;
     else
       if prod.id is null or not coalesce(prod.active,false) then raise exception 'Товар недоступен'; end if;
-      label:=prod.name;price:=prod.sale_price;included:=coalesce(prod.design_included,false);
+      label:=prod.name;price:=prod.sale_price;included:=coalesce(prod.design_included,false);tiers:=prod.price_tiers;
       design_rate:=case when included then 0 else prod.design_price end;
       if designs>0 and prod.design_price is null then raise exception 'У товара не задан тариф дизайна'; end if;
     end if;
+    price:=olivka_private.tier_price(tiers,qty,price);
     if price is null or price<=0 or (designs>0 and not included and design_rate is null) then
       raise exception 'У товара не задана цена или тариф дизайна';
     end if;
     normalized:=normalized||jsonb_build_array(jsonb_build_object(
       'line_id',line,'product_id',pid,'product_name',label,'qty',qty,'price_per_unit',price,
-      'design_qty',designs,'design_price_per_unit',design_rate,'design_included',included
+      'design_qty',designs,'design_price_per_unit',design_rate,'design_included',included,'price_tier_snapshot',tiers
     ));
   end loop;
   new.extra_items:=normalized;
@@ -105,8 +200,8 @@ begin
     for item in select value from jsonb_array_elements(coalesce(o.extra_items,'[]'::jsonb)) loop
       line:=item->>'line_id'; saved:=prev->line;
       select * into prod from public.products where id=(item->>'product_id')::uuid;
-      fee_type:=coalesce(saved->>'fee_type',prod.manager_fee_type::text,'fixed');
-      fee_rate:=coalesce((saved->>'fee_rate')::numeric,prod.manager_fee_value,0);
+      fee_type:=coalesce(saved->>'fee_type',case when olivka_private.has_source_fee(prod,o.customer_source) then 'percent' else prod.manager_fee_type::text end,'fixed');
+      fee_rate:=coalesce((saved->>'fee_rate')::numeric,olivka_private.source_fee(prod,o.customer_source),0);
       rate:=case when (item->>'design_included')::boolean then coalesce((saved->>'design_rate')::numeric,prod.design_price)
         else coalesce((item->>'design_price_per_unit')::numeric,(saved->>'design_rate')::numeric,prod.design_price) end;
       if (item->>'design_qty')::numeric>0 and rate is null and eligible then raise exception 'У позиции не задан тариф дизайна'; end if;
@@ -170,8 +265,8 @@ begin
   if not removing then
     select * into prod from public.products where id=o.product_id;
     if not has_state or st.product_id is distinct from o.product_id then
-      st.fee_type:=coalesce(prod.manager_fee_type::text,'fixed');
-      st.fee_rate:=coalesce(prod.manager_fee_value,0);
+      st.fee_type:=coalesce(case when olivka_private.has_source_fee(prod,o.customer_source) then 'percent' else prod.manager_fee_type::text end,'fixed');
+      st.fee_rate:=olivka_private.source_fee(prod,o.customer_source);
       st.design_rate:=case when o.design_included is true then prod.design_price
         else coalesce(o.design_price_per_unit,prod.design_price) end;
       review_flag:=review_flag or historical or prod.id is null;
