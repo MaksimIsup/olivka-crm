@@ -420,23 +420,38 @@ function calcOrder(p, qty, price, costs, designTotal = 0) {
   const fee = p.manager_fee_type === 'percent' ? amount * num(p.manager_fee_value) / 100 : num(p.manager_fee_value) * qty;
   return { amount, cost, ad, fee, profit: amount - cost - ad - fee };
 }
+// Only an employee with the manager role earns commission and design pay.
+// The owner receives business profit; the owner's orders have no payroll expense.
+function orderAssigneeRole(id) {
+  if (!id) return null;
+  if (id === me?.user_id) return me.role;
+  return teamCache.find(t => t.user_id === id)?.role ?? null;
+}
 function orderEconomics(o, products, costs, snapshot = null, preview = false) {
   const product = products.find(x => x.id === o.product_id);
   const e = calcOrder(product, num(o.qty), num(o.price_per_unit), costs, designSum(o));
-  e.designPay = 0;
-  if (snapshot) {
-    let orderFee = num(snapshot.fee), designPay = num(snapshot.design);
-    if (preview) {
-      const assigned = teamCache.some(t => t.user_id === o.manager_id && t.role === 'manager');
-      const eligible = assigned && o.stage !== 'cancelled';
-      const round = v => Math.round((v + Number.EPSILON) * 100) / 100;
-      orderFee = eligible ? round(snapshot.fee_type === 'percent' ? e.amount*num(snapshot.fee_rate)/100 : num(o.qty)*num(snapshot.fee_rate)) : 0;
-      designPay = eligible ? round(num(o.design_qty)*num(o.design_included ? (snapshot.design_rate ?? product?.design_price) : (o.design_price_per_unit ?? snapshot.design_rate))) : 0;
+  const role = orderAssigneeRole(o.manager_id);
+  const eligible = o.stage !== 'cancelled' && Boolean(o.manager_id) &&
+    (role === 'manager' || (role == null && snapshot?.manager === o.manager_id));
+  const round = v => Math.round((v + Number.EPSILON) * 100) / 100;
+  let fee = 0, designPay = 0;
+  if (eligible) {
+    if (snapshot && !preview) {
+      fee = num(snapshot.fee);
+      designPay = num(snapshot.design);
+    } else {
+      const feeType = snapshot?.fee_type ?? product?.manager_fee_type;
+      const feeRate = num(snapshot?.fee_rate ?? product?.manager_fee_value);
+      fee = round(feeType === 'percent' ? e.amount * feeRate / 100 : num(o.qty) * feeRate);
+      const designRate = o.design_included
+        ? (snapshot?.design_rate ?? product?.design_price)
+        : (o.design_price_per_unit ?? snapshot?.design_rate ?? product?.design_price);
+      designPay = round(num(o.design_qty) * num(designRate));
     }
-    e.designPay = designPay;
-    e.fee = orderFee + designPay;
-    e.profit = e.amount - e.cost - e.ad - e.fee;
   }
+  e.designPay = designPay;
+  e.fee = fee + designPay;
+  e.profit = e.amount - e.cost - e.ad - e.fee;
   return e;
 }
 const stageName = k => SL[k] || k;
@@ -513,6 +528,7 @@ async function home() {
   $('main').innerHTML = `
     <div class="ph"><div><h2>Главная</h2><p>Итоги за ${month}</p></div></div>
     ${payrollHomeCard(payrollData, payrollEco)}
+    ${monthOrders.some(o=>orderAssigneeRole(o.manager_id)==='manager' && !payrollEco.data?.[o.id])?'<p class="payroll-warning">По части заказов нет зафиксированных начислений. Расчёт расходов по ним предварительный, по тарифам каталога.</p>':''}
     <div class="stats">
       ${stat('Чистая прибыль за месяц', money(net), net < 0 ? 'bad' : 'good', 'прибыль − обязательные − доп. расходы + доп. доходы', '', true)}
       ${stat('Выручка по заказам', money(m.amount), 'brand', '', 'reports')}
@@ -861,9 +877,9 @@ function renderOrderDrawer(o, isOwner, products, costs, tariff, opener, payrollS
               ${ALL_STAGES.map(([key, label]) => `<option value="${key}"${key === o.stage ? ' selected' : ''}>${label}</option>`).join('')}
             </select></label>
             <label>Срок сдачи<input id="mDue" type="date" value="${esc(o.due_date || '')}"></label>
-            <label class="order-drawer-wide">Менеджер<select id="mManager" ${isOwner ? '' : 'disabled'}>
+            <label class="order-drawer-wide">Ответственный<select id="mManager" ${isOwner ? '' : 'disabled'}>
               ${missingManager ? `<option value="${esc(o.manager_id || '')}" selected>Не назначен</option>` : ''}
-              ${teamCache.map(member => `<option value="${esc(member.user_id)}"${member.user_id === o.manager_id ? ' selected' : ''}>${esc(member.full_name)}</option>`).join('')}
+              ${teamCache.map(member => `<option value="${esc(member.user_id)}"${member.user_id === o.manager_id ? ' selected' : ''}>${esc(member.full_name)}${member.role==='owner'?' (владелец)':''}</option>`).join('')}
             </select></label>
           </div>
         </section>
@@ -1169,6 +1185,7 @@ async function calc() {
     isOwner ? q('product_costs', 'select=*') : []
   ]);
   if (route !== 'calc') return;
+  const availableAssignees = isOwner ? [{user_id:me.user_id,full_name:me.full_name,role:me.role},...teamCache.filter(t=>t.user_id!==me.user_id && ['owner','manager'].includes(t.role))] : [];
   const contactPicker = orderEditorPicker({
     id: 'cContact', name: 'contact', label: 'Контакт из базы', action: 'Найти контакт',
     placeholder: 'Ввести данные вручную',
@@ -1225,12 +1242,13 @@ async function calc() {
               <label>Дата сдачи<input id="cDue" name="due" type="date" aria-describedby="cDueHint cDueError"><small id="cDueHint">Можно указать после согласования с клиентом.</small></label>
               <p class="editor-field-error" id="cDueError" hidden></p>
             </div>
+            ${isOwner ? `<label class="order-wide">Ответственный сотрудник<select id="cManager" name="manager">${availableAssignees.map(t=>`<option value="${esc(t.user_id)}">${esc(t.full_name)}${t.role==='owner'?' (владелец)':''}</option>`).join('')}</select></label>` : ''}
             <label class="order-wide">Внутренний комментарий<textarea name="note" rows="3" placeholder="Размер, материал и договорённости по заказу"></textarea></label>
           </div>
         </section>
       </div>
       <aside class="card order-summary editor-summary" id="preview" aria-label="Сводка заказа">
-        <p class="editor-assignee"><span>Ответственный сотрудник</span><b>${esc(me.full_name)}</b></p>
+        <p class="editor-assignee"><span>Ответственный сотрудник</span><b id="cAssigneeName">${esc(me.full_name)}</b></p>
         ${isOwner ? '<details class="editor-financials"><summary>Расчёт заказа</summary><div id="cSummaryLines"></div></details>' : ''}
         <div class="editor-submitbar">
           <div class="editor-submitrow">
@@ -1273,9 +1291,11 @@ async function calc() {
     const designRate = designIncluded ? 0 : product?.design_price;
     const missingPrice = product && (price == null || (fields.design.checked && product.design_price == null));
     const details = productDetails.find(p => p.id === product?.id);
-    const designTotal = num(designRate) * designs;
-    const result = calcOrder(details, qty, num(price), costs, designTotal);
-    if(isOwner){result.fee=0;result.profit=result.amount-result.cost-result.ad;}
+    const assignee = isOwner ? fields.manager.value : me.user_id;
+    const isEmployee = orderAssigneeRole(assignee)==='manager';
+    const assigneeName = $('cAssigneeName');
+    if(assigneeName)assigneeName.textContent=availableAssignees.find(t=>t.user_id===assignee)?.full_name||me.full_name;
+    const result = orderEconomics({product_id:product?.id,qty,price_per_unit:price,design_qty:designs,design_price_per_unit:designRate,design_included:designIncluded,manager_id:assignee,stage:'new'},productDetails,costs,null,true);
     const priceMessage = price == null
       ? 'Владелец должен указать цену за штуку в карточке товара.'
       : 'Владелец должен указать цену за дизайн в карточке товара.';
@@ -1289,8 +1309,9 @@ async function calc() {
       ${fields.design.checked ? `<div class="kv"><span>Дизайн × ${designs}</span><b>${designIncluded ? 'Включён в цену' : designRate == null ? '—' : money(designRate) + ' / шт.'}</b></div>` : ''}
       ${details && !missingPrice ? `<div class="kv"><span>Себестоимость и доставка</span><b>${money(result.cost)}</b></div>
       <div class="kv"><span>Реклама</span><b>${money(result.ad)}</b></div>
-      <div class="kv"><span>Начисление менеджеру</span><b>${money(result.fee)}</b></div>
-      <p class="muted">Ответственный — владелец. Начисление появится при назначении менеджера.</p>
+      <div class="kv"><span>Менеджеру за заказ</span><b>${money(result.fee-result.designPay)}</b></div>
+      <div class="kv"><span>Менеджеру за дизайн</span><b>${money(result.designPay)}</b></div>
+      <p class="muted">${isEmployee?'Начисление поступит выбранному менеджеру.':'Заказ владельца — без начисления зарплаты. Прибыль остаётся в бизнесе.'}</p>
       <div class="kv"><span>Прибыль по заказу</span><b>${money(result.profit)}</b></div>` : ''}`
       : '<p class="muted">Выберите товар, чтобы увидеть расчёт.</p>';
   };
@@ -1320,6 +1341,7 @@ async function calc() {
   fields.buyer.addEventListener('input', () => updateField(fields.buyer));
   fields.due.addEventListener('input', () => updateField(fields.due));
   fields.product.addEventListener('change', updateSummary);
+  fields.manager?.addEventListener('change',updateSummary);
   for (const field of [fields.qty, designQty]) {
     field.addEventListener('input', () => {
       updateField(field);
@@ -1362,7 +1384,7 @@ async function calc() {
         design_qty: fields.design.checked ? designQty.valueAsNumber : 0,
         due_date: fields.due.value || null, buyer_name: fields.buyer.value.trim(),
         buyer_link: fields.link.value.trim(), contact_id: fields.contact.value || null,
-        note: fields.note.value.trim(), stage: 'new', manager_id: me.user_id
+        note: fields.note.value.trim(), stage: 'new', manager_id: isOwner ? fields.manager.value : me.user_id
       });
       if (form.isConnected) showCreatedOrder(created);
       else toast(created?.order_no == null ? 'Заказ создан' : 'Заказ № ' + created.order_no + ' создан');
