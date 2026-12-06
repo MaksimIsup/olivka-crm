@@ -2740,6 +2740,17 @@ async function settings() {
     <p class="muted">Права выдаются в базе (RLS), а не только скрыты в интерфейсе. Новых пользователей добавляем вручную через SQL.</p>`;
 }
 
+// Keep native scrolling, but remove number-input focus before the browser's
+// wheel default action can increment/decrement its value. Delegated so dynamic
+// order items, dialogs and catalog tiers are covered too.
+function preventNumberWheelChange(event) {
+  const active = document.activeElement;
+  if (active instanceof HTMLInputElement && active.type === 'number') {
+    active.blur();
+  }
+}
+document.addEventListener('wheel', preventNumberWheelChange, {capture:true, passive:true});
+
 start();
 
 
