@@ -134,3 +134,30 @@
   #main .product-catalog-tools button{min-height:44px}
 }
 @media(prefers-reduced-motion:reduce){#main .product-catalog-chevron{transition:none}}
+
+/* Multi-position orders: compact secondary rows, original order editor retained. */
+#main .multi-first-title,.order-drawer .multi-first-title{font-size:13px;font-weight:650;color:var(--brand-d);margin:0 0 10px;line-height:1.35}
+.multi-items{min-width:0;margin-top:14px}
+.multi-items-list{display:grid;gap:10px;min-width:0}
+.multi-item{min-width:0;border:1px solid var(--line2);border-radius:11px;background:#f6f3eb;padding:12px}
+.multi-item-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px}
+.multi-index{font-size:13px;color:var(--brand-d);font-weight:650}
+.multi-item-grid{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr) minmax(0,1fr);gap:10px;align-items:start}
+.multi-item-grid>label{display:flex!important;flex-direction:column;gap:5px;min-width:0!important;font-size:12px;line-height:1.35;margin:0}
+.multi-item-grid>label>input,.multi-item-grid>label>select,.multi-item-grid .olive-select{width:100%;min-width:0;max-width:100%}
+.multi-item-grid>label>input,.multi-item-grid .olive-select-trigger{height:44px;min-height:44px}
+.multi-item-head .multi-remove{min-width:36px;width:36px;min-height:36px;height:36px;padding:0;color:var(--accent);display:grid;place-items:center}
+.multi-item-bottom{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;border-top:1px solid var(--line2);padding-top:10px;margin-top:10px}
+.multi-item-bottom small{font-size:11px;line-height:1.35;color:var(--muted);flex:1 1 110px;overflow-wrap:anywhere}
+.multi-item-bottom span{font-size:12px;color:var(--ink2);font-weight:500}
+.multi-item-bottom b{font-size:14px;color:var(--brand-d);font-variant-numeric:tabular-nums}
+#main .multi-items .multi-add,.order-drawer .multi-items .multi-add{display:flex;align-items:center;justify-content:center;gap:7px;width:100%;min-height:44px;margin:10px 0 0;color:var(--brand-d);border:1px dashed var(--brand);background:var(--brand-soft)}
+#main .multi-items .multi-add:hover,.order-drawer .multi-items .multi-add:hover{background:var(--card)}
+.multi-disabled{font-size:12px;line-height:1.4;margin:12px 0 0}
+@media(max-width:767px){
+  .multi-item{padding:10px}
+  .multi-item-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+  .multi-item-grid .multi-product-label{grid-column:1/-1}
+  .multi-item-head .multi-remove{width:44px;height:44px;min-width:44px;min-height:44px}
+  .multi-item-grid input,.multi-item-grid select{font-size:16px}
+}
