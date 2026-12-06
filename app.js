@@ -2176,12 +2176,16 @@ function calendarOpen(field,button){
   (menu.querySelector('[aria-pressed=true]:not(:disabled)')||menu.querySelector('button:not(:disabled)'))?.focus({preventScroll:true});
 }
 function enhanceDate(field){
-  if(dateViews.has(field)){const b=dateViews.get(field);b.disabled=field.disabled||field.readOnly;return;}
+  if(dateViews.has(field)){const b=dateViews.get(field);b.disabled=field.disabled||field.readOnly;field.parentElement.classList.toggle('is-empty',!field.value);return;}
   const wrap=document.createElement('span');wrap.className='olive-date';
   const button=document.createElement('button');button.type='button';button.className='olive-date-button';
   button.innerHTML=calendarIcon;button.setAttribute('aria-label','Открыть календарь');button.setAttribute('aria-haspopup','dialog');button.setAttribute('aria-expanded','false');
   button.disabled=field.disabled||field.readOnly;
-  field.before(wrap);wrap.append(field,button);field.classList.add('olive-date-input');dateViews.set(field,button);
+  const placeholder=document.createElement('span');placeholder.className='olive-date-placeholder';placeholder.setAttribute('aria-hidden','true');
+  placeholder.textContent=field.type==='datetime-local'?'дд.мм.гггг · чч:мм':'дд.мм.гггг';
+  field.before(wrap);wrap.append(field,button,placeholder);field.classList.add('olive-date-input');dateViews.set(field,button);
+  const syncEmpty=()=>wrap.classList.toggle('is-empty',!field.value);
+  syncEmpty();field.addEventListener('input',syncEmpty);field.addEventListener('change',syncEmpty);
   button.addEventListener('click',e=>{e.preventDefault();e.stopPropagation();calendarOpen(field,button);});
 }
 document.addEventListener('pointerdown',e=>{if(datePopup&&!datePopup.menu.contains(e.target)&&!datePopup.button.contains(e.target))calendarClose();},true);
