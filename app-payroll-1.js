@@ -428,7 +428,7 @@ function orderAssigneeRole(id) {
   if (id === me?.user_id) return me.role;
   return teamCache.find(t => t.user_id === id)?.role ?? null;
 }
-function orderEconomics(o, products, costs, snapshot = null, preview = false) {
+function orderLineEconomics(o, products, costs, snapshot = null, preview = false) {
   const product = products.find(x => x.id === o.product_id);
   const e = calcOrder(product, num(o.qty), num(o.price_per_unit), costs, designSum(o));
   const role = orderAssigneeRole(o.manager_id);
@@ -441,8 +441,9 @@ function orderEconomics(o, products, costs, snapshot = null, preview = false) {
       fee = num(snapshot.fee);
       designPay = num(snapshot.design);
     } else {
-      const feeType = snapshot?.fee_type ?? product?.manager_fee_type;
-      const feeRate = num(snapshot?.fee_rate ?? product?.manager_fee_value);
+      const sourceRates=Boolean(o.customer_source && product?.manager_inbound_percent!=null && product?.manager_found_percent!=null);
+      const feeType = snapshot?.fee_type ?? (sourceRates?'percent':product?.manager_fee_type);
+      const feeRate = num(snapshot?.fee_rate ?? (sourceRates?(o.customer_source==='found'?product.manager_found_percent:product.manager_inbound_percent):product?.manager_fee_value));
       fee = round(feeType === 'percent' ? e.amount * feeRate / 100 : num(o.qty) * feeRate);
       const designRate = o.design_included
         ? (snapshot?.design_rate ?? product?.design_price)
@@ -458,7 +459,46 @@ function orderEconomics(o, products, costs, snapshot = null, preview = false) {
 const stageName = k => SL[k] || k;
 const orderNo = o => (o.order_no != null ? '№ ' + o.order_no : '№ —');
 const designSum = o => o.design_included ? 0 : num(o.design_qty) * num(o.design_price_per_unit);
-const orderSum = o => num(o.qty) * num(o.price_per_unit) + designSum(o);
+const orderExtras = o => Array.isArray(o.extra_items) ? o.extra_items : [];
+const orderLines = o => [o,...orderExtras(o).map(x=>({...x,manager_id:o.manager_id,stage:o.stage,customer_source:o.customer_source}))];
+const lineSum = o => num(o.qty)*num(o.price_per_unit)+designSum(o);
+const orderSum = o => orderLines(o).reduce((v,x)=>v+lineSum(x),0);
+const orderQuantity = o => orderLines(o).reduce((v,x)=>v+num(x.qty),0);
+const orderDesignQuantity = o => orderLines(o).reduce((v,x)=>v+num(x.design_qty),0);
+const orderTitle = o => orderLines(o).map(x=>x.product_name||'Товар не указан').join(' + ');
+function orderLineSnapshot(snapshot,line,index){
+  if(!snapshot)return null;
+  if(index)return snapshot.extra?.[line.line_id]||null;
+  return snapshot.base_fee==null?snapshot:{...snapshot,fee:snapshot.base_fee,design:snapshot.base_design};
+}
+function orderEconomics(o,products,costs,snapshot=null,preview=false){
+  return orderLines(o).reduce((total,line,index)=>{
+    const v=orderLineEconomics(line,products,costs,orderLineSnapshot(snapshot,line,index),preview);
+    for(const k of ['amount','cost','ad','fee','designPay','profit'])total[k]+=v[k];
+    return total;
+  },{amount:0,cost:0,ad:0,fee:0,designPay:0,profit:0});
+}
+async function supportsOrderExtras(){
+  try{await q('orders','select=extra_items,price_tier_snapshot,customer_source&limit=0');return true;}catch{return false;}
+}
+const sourceLabel = source => source==='found'?'Самостоятельно найденный клиент':source==='inbound'?'Входящий / старый клиент':'Старый тариф';
+function tierForQty(tiers,qty){
+  return (Array.isArray(tiers)?tiers:[]).filter(t=>num(t.min)<=qty).sort((a,b)=>num(b.min)-num(a.min))[0]||null;
+}
+function tierPrice(tiers,qty,base){return tierForQty(tiers,qty)?.price??base;}
+function tierHint(tiers,qty,base){
+  const price=tierPrice(tiers,qty,base),tier=tierForQty(tiers,qty);
+  if(price==null)return 'Цена не задана';
+  return money(price)+' / шт.'+(tier?' · от '+tier.min+' шт.':'');
+}
+async function pricedCatalog(){
+  const [rows,prices]=await Promise.all([
+    q('product_list','select=id,name,sale_price,design_price,design_included&active=eq.true&order=name'),
+    payrollSafe('olivka_catalog_price_tiers',{})
+  ]);
+  if(prices.error && await supportsOrderExtras())throw Error('Не удалось загрузить тарифы по тиражу: '+prices.error);
+  return rows.map(p=>({...p,price_tiers:prices.data?.[p.id]||[]}));
+}
 const newOrderLink = `<a class="order-action" href="#calc">${lineIcon(ICON.plus)}<span>Новый заказ</span></a>`;
 const stageBadge = stage => `<span class="pill stage-pill" style="--stage-color:${SC[stage] || 'var(--muted)'}">${esc(stageName(stage))}</span>`;
 const dateForOrder = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'short' });
@@ -553,7 +593,7 @@ async function home() {
       <div class="card"><div class="ch"><h3>Ближайшие сроки</h3></div>
         <div class="deadline-list">${upcoming.map(o => `<div class="deadline-row">
           <time class="deadline-date ${o.due_date < today() ? 'overdue' : ''}" datetime="${esc(o.due_date)}">${esc(o.due_date.split('-').reverse().join('.'))}</time>
-          <div class="deadline-info"><strong>${esc(orderNo(o))} · ${esc(o.product_name)}</strong><small>${esc(o.buyer_name)}</small></div>
+          <div class="deadline-info"><strong>${esc(orderNo(o))} · ${esc(orderTitle(o))}</strong><small>${esc(o.buyer_name)}</small></div>
           <div class="deadline-status">${stageBadge(o.stage)}</div>
         </div>`).join('') || '<p class="muted">Открытых заказов с датой нет</p>'}</div>
       </div>
@@ -612,7 +652,7 @@ function filteredOrders() {
   const orderNumber = query.replace(/^[№#]\s*/, '');
   return orderCache.filter(order => boardStageOrder.has(order.stage)
     && (!funnelMine || order.manager_id === me.user_id)
-    && (!query || [order.product_name, order.buyer_name].some(value =>
+    && (!query || [orderTitle(order), order.buyer_name].some(value =>
       String(value || '').toLocaleLowerCase('ru-RU').includes(query))
       || (orderNumber && String(order.order_no ?? '').includes(orderNumber))))
     .sort((a, b) => boardStageOrder.get(a.stage) - boardStageOrder.get(b.stage)
@@ -631,7 +671,7 @@ function boardVisibleOrders() {
 function boardCardHtml(order) {
   const { date, label, tone } = orderDeadline(order);
   const number = orderNo(order);
-  const title = order.product_name || 'Без названия';
+  const title = orderTitle(order);
   const dateText = order.due_date ? date : '';
   const deadlineLabel = label && label !== dateText ? label : '';
   return `<article class="board-order-card" id="board-order-${esc(order.id)}" data-board-order="${esc(order.id)}" draggable="true"${pendingStageUpdates.has(order.id) ? ' aria-busy="true"' : ''}>
@@ -640,7 +680,7 @@ function boardCardHtml(order) {
       <span class="board-card-top"><span class="board-number">${esc(number)}</span>
         ${dateText ? `<time class="board-due ${esc(tone)}" datetime="${esc(order.due_date)}">${esc(dateText)}</time>` : `<span class="board-due">${esc(deadlineLabel || 'Без срока')}</span>`}</span>
       ${dateText && tone && deadlineLabel ? `<span class="board-deadline ${esc(tone)}">${esc(deadlineLabel)}</span>` : ''}
-      <span class="board-order-title">${esc(title)} <span class="board-order-quantity">× ${esc(order.qty)}</span></span>
+      <span class="board-order-title">${esc(title)} <span class="board-order-quantity">× ${esc(orderQuantity(order))}</span></span>
       <span class="board-buyer">${esc(order.buyer_name || 'Покупатель не указан')}</span>
       <span class="board-card-bottom"><strong>${money(orderSum(order))}</strong><span class="board-manager" title="${esc(teamName(order.manager_id))}">${esc(teamName(order.manager_id))}</span></span>
     </button>
@@ -825,22 +865,23 @@ async function openOrder(id, opener) {
 
     const isOwner = me.role === 'owner';
     const productFilter = order.product_id ? 'id=eq.' + encodeURIComponent(order.product_id) : '';
-    const [products, costs, tariff, pay] = await Promise.all([
-      isOwner && productFilter ? q('products', 'select=*&' + productFilter) : [],
-      isOwner && productFilter ? q('product_costs', 'select=*&product_' + productFilter) : [],
+    const [products, costs, tariff, pay, catalog, extraEnabled] = await Promise.all([
+      isOwner ? q('products', 'select=*') : [],
+      isOwner ? q('product_costs', 'select=*') : [],
       !isOwner && productFilter && order.design_price_per_unit == null && order.design_included !== true
         ? q('product_list', 'select=design_price,design_included&' + productFilter)
         : [],
-      isOwner ? payrollSafe('olivka_payroll_order_economics', {p_order:id}) : {data:null}
+      isOwner ? payrollSafe('olivka_payroll_order_economics', {p_order:id}) : {data:null},
+      pricedCatalog(), supportsOrderExtras()
     ]);
-    if (isCurrent()) renderOrderDrawer(order, isOwner, products, costs, tariff[0], returnFocus, pay.data?.[id]);
+    if (isCurrent()) renderOrderDrawer(order, isOwner, products, costs, tariff[0], returnFocus, pay.data?.[id], catalog, extraEnabled);
   } catch (error) {
     if (isCurrent()) toast('Не удалось открыть заказ. ' + error.message, true);
   }
 }
 
-function renderOrderDrawer(o, isOwner, products, costs, tariff, opener, payrollSnapshot = null) {
-  const product = isOwner ? products[0] : tariff;
+function renderOrderDrawer(o, isOwner, products, costs, tariff, opener, payrollSnapshot = null, catalog=[], extraEnabled=false) {
+  const product = isOwner ? products.find(p=>p.id===o.product_id) : tariff;
   const designIncluded = o.design_included ?? (o.design_price_per_unit == null && product?.design_included === true);
   const designRate = designIncluded ? 0 : o.design_price_per_unit ?? product?.design_price;
   const eco = isOwner ? orderEconomics(o, products, costs, payrollSnapshot) : null;
@@ -863,7 +904,7 @@ function renderOrderDrawer(o, isOwner, products, costs, tariff, opener, payrollS
             <button type="button" id="mOrderClose" class="ghost order-drawer-icon" aria-label="Закрыть" title="Закрыть">${lineIcon(ICON.close)}</button>
           </div>
         </div>
-        <h2 id="orderDrawerTitle" tabindex="-1">${esc(o.product_name || 'Заказ')}</h2>
+        <h2 id="orderDrawerTitle" tabindex="-1">${esc(orderTitle(o))}</h2>
         <div class="order-drawer-chips">
           <span id="mStatusSummary" class="order-drawer-chip order-drawer-stage"></span>
           <span id="mDeadlineSummary" class="order-drawer-chip order-drawer-deadline"></span>
@@ -882,6 +923,7 @@ function renderOrderDrawer(o, isOwner, products, costs, tariff, opener, payrollS
               ${missingManager ? `<option value="${esc(o.manager_id || '')}" selected>Не назначен</option>` : ''}
               ${teamCache.map(member => `<option value="${esc(member.user_id)}"${member.user_id === o.manager_id ? ' selected' : ''}>${esc(member.full_name)}${member.role==='owner'?' (владелец)':''}</option>`).join('')}
             </select></label>
+            ${extraEnabled?`<label class="order-drawer-wide">Источник клиента<input value="${esc(sourceLabel(o.customer_source))}" readonly></label>`:''}
           </div>
         </section>
         <section class="order-drawer-section" aria-labelledby="orderCustomerHeading">
@@ -892,10 +934,10 @@ function renderOrderDrawer(o, isOwner, products, costs, tariff, opener, payrollS
           </div>
         </section>
         <section class="order-drawer-section" aria-labelledby="orderDetailsHeading">
-          <h3 id="orderDetailsHeading">Тираж и дизайн</h3>
+          <h3 id="orderDetailsHeading">Позиции заказа</h3><p class="multi-first-title">1. ${esc(o.product_name || 'Основной товар')}</p>
           <div class="order-drawer-grid">
             <label>Количество, шт.<input id="mQty" type="number" step="1" min="1" max="2147483647" inputmode="numeric" value="${esc(o.qty)}" required></label>
-            ${isOwner ? `<label>Цена за штуку, ₽<input value="${esc(o.price_per_unit)}" readonly></label>` : ''}
+            <label>Цена за штуку, ₽<input id="mTierPrice" value="${esc(o.price_per_unit)}" readonly><small id="mTierHint" class="tier-price-hint">${esc(tierHint(o.price_tier_snapshot,o.qty,o.price_per_unit))}</small></label>
             <div class="design-block">
               <label class="design-toggle"><input id="mDesign" type="checkbox" ${num(o.design_qty) ? 'checked' : ''}> Добавить дизайн</label>
               <div id="mDesignFields" class="order-drawer-grid design-fields" hidden>
@@ -905,6 +947,7 @@ function renderOrderDrawer(o, isOwner, products, costs, tariff, opener, payrollS
               </div>
             </div>
           </div>
+          ${extraEnabled ? '<div id="mExtraItems" class="multi-items"></div>' : (orderExtras(o).length?'<p class="err">Дополнительные позиции недоступны для редактирования.</p>':'')}
         </section>
         <section class="order-drawer-section" aria-labelledby="orderNotesHeading">
           <h3 id="orderNotesHeading"><label for="mNote">Внутренний комментарий</label></h3>
@@ -958,8 +1001,11 @@ function renderOrderDrawer(o, isOwner, products, costs, tariff, opener, payrollS
     }
     const designQty = toggle.checked ? designQtyField.valueAsNumber : 0;
     const rate = priceField ? priceField.valueAsNumber : designRate;
-    const updated = { ...o, qty: qtyField.valueAsNumber, design_qty: designQty, design_price_per_unit: rate, design_included: designIncluded };
-    const valid = qtyField.validity.valid && designQtyField.validity.valid &&
+    const extras = drawer.extraEditor?.read() || {items:orderExtras(o),valid:true};
+    const unitPrice=tierPrice(o.price_tier_snapshot,qtyField.valueAsNumber,o.price_per_unit);
+    $('mTierPrice').value=unitPrice??'';$('mTierHint').textContent=tierHint(o.price_tier_snapshot,qtyField.valueAsNumber,o.price_per_unit);
+    const updated = { ...o, qty: qtyField.valueAsNumber, price_per_unit:unitPrice,design_qty: designQty, design_price_per_unit: rate, design_included: designIncluded,extra_items:extras.items };
+    const valid = extras.valid && qtyField.validity.valid && designQtyField.validity.valid &&
       (!toggle.checked || (rate != null && !Number.isNaN(rate) && (!priceField || priceField.validity.valid)));
     $('mOrderTotal').textContent = valid ? money(orderSum(updated)) : '—';
     if (eco && valid) {
@@ -975,6 +1021,7 @@ function renderOrderDrawer(o, isOwner, products, costs, tariff, opener, payrollS
     }
   };
 
+  if(extraEnabled)drawer.extraEditor=bindExtraItems($('mExtraItems'),catalog,orderExtras(o),updateTotal,'m');
   bindDesignToggle(toggle, $('mDesignFields'), designQtyField, updateTotal);
   updateSummary();
   for (const field of [qtyField, designQtyField, priceField]) field?.addEventListener('input', updateTotal);
@@ -1049,6 +1096,7 @@ async function saveOrderCard(id, catalogDesignRate) {
     row.manager_id = $('mManager').value || null;
     if (design && designPrice) row.design_price_per_unit = designPrice.valueAsNumber;
   }
+  if(drawer.extraEditor){const extra=drawer.extraEditor.read();if(!extra.valid){showOrderDrawerError('Проверьте дополнительные позиции.');return;}row.extra_items=extra.payload;}
   const content = form.querySelector('.order-drawer-content');
   drawer.dataset.saving = 'true';
   content.inert = true;
@@ -1177,13 +1225,64 @@ function bindOrderEditorPicker(select) {
   select.addEventListener('change', close);
 }
 
+
+/* Additional line items, server canonicalizes prices and stores them atomically. */
+function bindExtraItems(host,catalog,initial,onChange,prefix){
+  const records=new Map();
+  host.innerHTML='<div class="multi-items-list"></div><button type="button" class="ghost multi-add">'+lineIcon(ICON.plus)+'<span>Добавить позицию</span></button>';
+  const list=host.querySelector('.multi-items-list'),add=host.querySelector('.multi-add');
+  const renumber=()=>{
+    [...list.children].forEach((row,i)=>row.querySelector('.multi-index').textContent='Позиция '+(i+2));
+    add.disabled=list.children.length>=49;
+  };
+  const read=()=>{
+    let valid=true;const items=[],payload=[];
+    for(const row of list.children){
+      const prior=records.get(row.dataset.lineId),field=row.querySelector('.multi-product'),qty=row.querySelector('.multi-qty'),design=row.querySelector('.multi-design');
+      const p=catalog.find(x=>String(x.id)===field.value);
+      const prod=prior||p;
+      const count=qty.valueAsNumber,designs=design.valueAsNumber;
+      const included=prior?Boolean(prior.design_included):Boolean(p?.design_included);
+      const tiers=prior?prior.price_tier_snapshot:p?.price_tiers;
+      const price=tierPrice(tiers,count,prior?.price_per_unit??p?.sale_price);
+      const rate=included?0:(prior?.design_price_per_unit??p?.design_price);
+      const missing=!prod||price==null||num(price)<=0||(!included&&designs>0&&rate==null)||(!prior&&designs>0&&p?.design_price==null);
+      const ok=!missing&&qty.validity.valid&&design.validity.valid&&Number.isInteger(count)&&Number.isInteger(designs);
+      if(!ok)valid=false;
+      const item={line_id:row.dataset.lineId,product_id:field.value,product_name:prior?.product_name??p?.name,qty:Number.isFinite(count)?count:0,design_qty:Number.isFinite(designs)?designs:0,price_per_unit:price,design_price_per_unit:rate,design_included:included};
+      items.push(item);payload.push({line_id:item.line_id,product_id:item.product_id,qty:item.qty,design_qty:item.design_qty});
+      row.querySelector('.multi-line-total').textContent=ok?money(lineSum(item)):'—';
+      row.querySelector('.multi-line-hint').textContent=missing?'Выберите товар с заданной ценой и тарифом.':tierHint(tiers,count,price)+(included&&designs>0?' · Дизайн включён':'');
+    }
+    return {valid,items,payload};
+  };
+  const append=(prior=null)=>{
+    const id=prior?.line_id||crypto.randomUUID(),row=document.createElement('div');
+    row.className='multi-item';row.dataset.lineId=id;records.set(id,prior);
+    const options=prior?'<option value="'+esc(prior.product_id)+'">'+esc(prior.product_name)+'</option>':'<option value="">Выберите товар</option>'+catalog.map(p=>'<option value="'+esc(p.id)+'">'+esc(p.name)+'</option>').join('');
+    row.innerHTML='<div class="multi-item-head"><strong class="multi-index"></strong><button type="button" class="ghost multi-remove" title="Удалить позицию" aria-label="Удалить позицию">'+lineIcon(ICON.erase)+'</button></div>'+
+      '<div class="multi-item-grid"><label class="multi-product-label">Товар<select class="multi-product" id="'+prefix+'ExtraProduct_'+id+'" '+(prior?'disabled':'required')+'>'+options+'</select></label>'+
+      '<label>Количество, шт.<input class="multi-qty" id="'+prefix+'ExtraQty_'+id+'" type="number" min="1" max="2147483647" step="1" inputmode="numeric" value="'+esc(prior?.qty??1)+'" required></label>'+
+      '<label>Дизайнов (0 — нет)<input class="multi-design" id="'+prefix+'ExtraDesign_'+id+'" type="number" min="0" max="2147483647" step="1" inputmode="numeric" value="'+esc(prior?.design_qty??0)+'" required></label></div>'+
+      '<div class="multi-item-bottom"><small class="multi-line-hint"></small><span>Сумма: <b class="multi-line-total">—</b></span></div>';
+    list.appendChild(row);
+    row.querySelector('.multi-remove').addEventListener('click',()=>{records.delete(id);row.remove();renumber();onChange();});
+    row.addEventListener('input',onChange);row.addEventListener('change',onChange);
+    renumber();
+  };
+  initial.forEach(append);
+  add.addEventListener('click',()=>{if(list.children.length>=49)return;append();onChange();list.lastElementChild.querySelector('.multi-product').focus();});
+  renumber();
+  return {read};
+}
+
 async function calc() {
   const isOwner = me.role === 'owner';
-  const [products, contacts, productDetails, costs] = await Promise.all([
-    q('product_list', 'select=id,name,sale_price,design_price,design_included&active=eq.true&order=name'),
+  const [products, contacts, productDetails, costs, extraEnabled] = await Promise.all([
+    pricedCatalog(),
     q('contacts', 'select=id,name,link&order=name'),
     isOwner ? q('products', 'select=*') : [],
-    isOwner ? q('product_costs', 'select=*') : []
+    isOwner ? q('product_costs', 'select=*') : [],supportsOrderExtras()
   ]);
   if (route !== 'calc') return;
   const availableAssignees = isOwner ? [{user_id:me.user_id,full_name:me.full_name,role:me.role},...teamCache.filter(t=>t.user_id!==me.user_id && ['owner','manager'].includes(t.role))] : [];
@@ -1216,11 +1315,11 @@ async function calc() {
           </div>
         </section>
         <section class="card editor-section" aria-labelledby="editorProduct">
-          <h3 id="editorProduct" class="section-title">${lineIcon(ICON.products)}<span>Товар и дизайн</span></h3>
+          <h3 id="editorProduct" class="section-title">${lineIcon(ICON.products)}<span>Позиции заказа</span></h3><p class="multi-first-title">1. Основной товар</p>
           <div class="form">
             ${productPicker}
             <div class="editor-field">
-              <label for="cQty"><span class="field-caption">Количество товара, шт. <span class="required-mark" aria-hidden="true"></span></span><input id="cQty" name="qty" type="number" inputmode="numeric" min="1" max="2147483647" step="1" value="1" required aria-describedby="cQtyError"></label>
+              <label for="cQty"><span class="field-caption">Количество товара, шт. <span class="required-mark" aria-hidden="true"></span></span><input id="cQty" name="qty" type="number" inputmode="numeric" min="1" max="2147483647" step="1" value="1" required aria-describedby="cQtyError"></label><small id="cTierHint" class="tier-price-hint">Выберите товар</small>
               <p class="editor-field-error" id="cQtyError" hidden></p>
             </div>
             <div class="design-block editor-design">
@@ -1235,6 +1334,7 @@ async function calc() {
               </div>
             </div>
           </div>
+          ${extraEnabled?'<div id="cExtraItems" class="multi-items"></div>':'<p class="muted multi-disabled">Для нескольких позиций необходимо установить обновление базы Supabase.</p>'}
         </section>
         <section class="card editor-section" aria-labelledby="editorDetails">
           <h3 id="editorDetails" class="section-title">${lineIcon(ICON.tasks)}<span>Срок и детали</span></h3>
@@ -1244,6 +1344,7 @@ async function calc() {
               <p class="editor-field-error" id="cDueError" hidden></p>
             </div>
             ${isOwner ? `<label class="order-wide">Ответственный сотрудник<select id="cManager" name="manager">${availableAssignees.map(t=>`<option value="${esc(t.user_id)}">${esc(t.full_name)}${t.role==='owner'?' (владелец)':''}</option>`).join('')}</select></label>` : ''}
+            ${extraEnabled?'<label class="order-wide">Источник клиента<select id="cSource" name="source"><option value="inbound">Входящий / старый клиент</option><option value="found">Самостоятельно найденный клиент</option></select></label>':''}
             <label class="order-wide">Внутренний комментарий<textarea name="note" rows="3" placeholder="Размер, материал и договорённости по заказу"></textarea></label>
           </div>
         </section>
@@ -1271,6 +1372,7 @@ async function calc() {
   const submit = form.querySelector('button[type="submit"]');
   const validatedFields = [fields.buyer, fields.product, fields.qty, designQty, fields.due];
   const selectedProduct = () => products.find(p => String(p.id) === fields.product.value);
+  let extraEditor=null;
   let attemptedSubmit = false;
 
   if (summary) summary.closest('details').open = window.matchMedia('(min-width: 768px)').matches;
@@ -1287,7 +1389,8 @@ async function calc() {
     const product = selectedProduct();
     const qty = fields.qty.valueAsNumber || 0;
     const designs = fields.design.checked ? designQty.valueAsNumber || 0 : 0;
-    const price = product?.sale_price;
+    const price = tierPrice(product?.price_tiers,qty,product?.sale_price);
+    $('cTierHint').textContent=product?tierHint(product.price_tiers,qty,product.sale_price):'Выберите товар';
     const designIncluded = product?.design_included === true;
     const designRate = designIncluded ? 0 : product?.design_price;
     const missingPrice = product && (price == null || (fields.design.checked && product.design_price == null));
@@ -1296,19 +1399,20 @@ async function calc() {
     const isEmployee = orderAssigneeRole(assignee)==='manager';
     const assigneeName = $('cAssigneeName');
     if(assigneeName)assigneeName.textContent=availableAssignees.find(t=>t.user_id===assignee)?.full_name||me.full_name;
-    const result = orderEconomics({product_id:product?.id,qty,price_per_unit:price,design_qty:designs,design_price_per_unit:designRate,design_included:designIncluded,manager_id:assignee,stage:'new'},productDetails,costs,null,true);
+    const extra=extraEditor?.read()||{items:[],valid:true};
+    const draft={product_id:product?.id,product_name:product?.name,qty,price_per_unit:price,design_qty:designs,design_price_per_unit:designRate,design_included:designIncluded,manager_id:assignee,stage:'new',extra_items:extra.items,customer_source:extraEnabled?fields.source.value:null};
+    const result=orderEconomics(draft,productDetails,costs,null,true);
     const priceMessage = price == null
       ? 'Владелец должен указать цену за штуку в карточке товара.'
       : 'Владелец должен указать цену за дизайн в карточке товара.';
 
-    const total = product && !missingPrice ? money(result.amount) : '—';
+    const total = product && !missingPrice && extra.valid ? money(result.amount) : '—';
     if (totals.textContent !== total) totals.textContent = total;
     fields.product.setCustomValidity(missingPrice ? priceMessage : product ? '' : 'Выберите товар.');
     updateError(fields.product, attemptedSubmit || Boolean(missingPrice));
     if (summary) summary.innerHTML = product ? `
-      <div class="kv"><span>Товар × ${qty}</span><b>${price == null ? '—' : money(price) + ' / шт.'}</b></div>
-      ${fields.design.checked ? `<div class="kv"><span>Дизайн × ${designs}</span><b>${designIncluded ? 'Включён в цену' : designRate == null ? '—' : money(designRate) + ' / шт.'}</b></div>` : ''}
-      ${details && !missingPrice ? `<div class="kv"><span>Себестоимость и доставка</span><b>${money(result.cost)}</b></div>
+      ${orderLines(draft).map(line=>`<div class="kv"><span>${esc(line.product_name||'Товар')} × ${num(line.qty)}${num(line.design_qty)?' · дизайн × '+num(line.design_qty):''}</span><b>${money(lineSum(line))}</b></div>`).join('')}
+      ${details && !missingPrice && extra.valid ? `<div class="kv"><span>Себестоимость и доставка</span><b>${money(result.cost)}</b></div>
       <div class="kv"><span>Реклама</span><b>${money(result.ad)}</b></div>
       <div class="kv"><span>Менеджеру за заказ</span><b>${money(result.fee-result.designPay)}</b></div>
       <div class="kv"><span>Менеджеру за дизайн</span><b>${money(result.designPay)}</b></div>
@@ -1343,6 +1447,7 @@ async function calc() {
   fields.due.addEventListener('input', () => updateField(fields.due));
   fields.product.addEventListener('change', updateSummary);
   fields.manager?.addEventListener('change',updateSummary);
+  fields.source?.addEventListener('change',updateSummary);
   for (const field of [fields.qty, designQty]) {
     field.addEventListener('input', () => {
       updateField(field);
@@ -1359,6 +1464,7 @@ async function calc() {
     updateField(designQty);
     updateSummary();
   };
+  if(extraEnabled)extraEditor=bindExtraItems($('cExtraItems'),products,[],updateSummary,'c');
   fields.design.addEventListener('change', updateDesign);
   updateDesign();
 
@@ -1375,17 +1481,20 @@ async function calc() {
     }
     const product = selectedProduct();
     if (!product) return;
+    const extra=extraEditor?.read()||{valid:true,payload:[]};
+    if(!extra.valid){message.textContent='Проверьте дополнительные позиции.';message.hidden=false;return;}
     submit.disabled = true;
     submit.querySelector('span').textContent = 'Сохраняем…';
     message.hidden = true;
     try {
       const [created] = await ins('orders', {
         product_id: product.id, product_name: product.name,
-        qty: fields.qty.valueAsNumber, price_per_unit: Number(product.sale_price),
+        qty: fields.qty.valueAsNumber, price_per_unit: Number(tierPrice(product.price_tiers,fields.qty.valueAsNumber,product.sale_price)),
         design_qty: fields.design.checked ? designQty.valueAsNumber : 0,
         due_date: fields.due.value || null, buyer_name: fields.buyer.value.trim(),
         buyer_link: fields.link.value.trim(), contact_id: fields.contact.value || null,
-        note: fields.note.value.trim(), stage: 'new', manager_id: isOwner ? fields.manager.value : me.user_id
+        note: fields.note.value.trim(), stage: 'new', manager_id: isOwner ? fields.manager.value : me.user_id,
+        ...(extraEnabled?{extra_items:extra.payload,customer_source:fields.source.value}:{})
       });
       if (form.isConnected) showCreatedOrder(created);
       else toast(created?.order_no == null ? 'Заказ создан' : 'Заказ № ' + created.order_no + ' создан');
@@ -1413,7 +1522,7 @@ function visibleOrders() {
   const todayKey = orderDateKey();
   return orderCache.filter(order => {
     if (!matchesOrderScope(order, orderScope, todayKey) || (orderStage && order.stage !== orderStage)) return false;
-    const haystack = [order.product_name, order.buyer_name, orderNo(order), order.buyer_link]
+    const haystack = [orderTitle(order), order.buyer_name, orderNo(order), order.buyer_link]
       .join(' ').toLowerCase().replace(/ё/g, 'е');
     return terms.every(term => haystack.includes(term));
   });
@@ -1497,15 +1606,15 @@ async function orders() {
 function orderRow(order, highlightId) {
   const deadline = orderDeadline(order);
   const ownerName = me.role === 'owner' && order.manager_id ? teamName(order.manager_id) : '';
-  const count = num(order.qty);
-  const designs = num(order.design_qty);
+  const count = orderQuantity(order);
+  const designs = orderDesignQuantity(order);
   const id = esc(order.id);
   return `<tr class="order-record${order.id === highlightId ? ' order-record-new' : ''}" data-order-row="${id}">
     <td class="order-number"><button type="button" id="order-${id}" data-order-id="${id}" class="order-number-button" aria-label="Открыть заказ ${orderNo(order)}">${orderNo(order)}</button></td>
     <td class="order-person"><div class="order-person-name"><strong>${esc(order.buyer_name || 'Клиент не указан')}</strong>
       ${order.buyer_link ? `<a href="${esc(linkHref(order.buyer_link))}" class="order-contact-link" target="_blank" rel="noopener" aria-label="Переписка с клиентом" title="Переписка с клиентом">${lineIcon(ICON.external)}</a>` : ''}
       </div>${ownerName && ownerName !== '—' ? `<small>${esc(ownerName)}</small>` : ''}</td>
-    <td class="order-item"><span>${esc(order.product_name || 'Товар не указан')}</span><small>${count} шт.${designs ? ' · Дизайн ' + designs : ''}</small></td>
+    <td class="order-item"><span>${esc(orderTitle(order))}</span><small>${count} шт.${designs ? ' · Дизайн ' + designs : ''}</small></td>
     <td class="order-due${deadline.tone ? ' order-due-' + deadline.tone : ''}"><span>${esc(deadline.date)}</span>${deadline.label ? `<small>${esc(deadline.label)}</small>` : ''}</td>
     <td class="order-amount">${money(orderSum(order))}</td>
     <td class="order-status"><div class="order-status-control" style="--stage-color:${SC[order.stage] || 'var(--muted)'}">
@@ -1590,7 +1699,7 @@ function paintClients() {
 async function openContact(id) {
   const c = contactCache.find(x => x.id === id);
   if (!c) return;
-  const linked = await q('orders', 'select=id,order_no,product_name,qty,price_per_unit,design_qty,design_price_per_unit,design_included,stage&contact_id=eq.' + id + '&order=order_no.desc');
+  const linked = await q('orders', 'select=*&contact_id=eq.' + id + '&order=order_no.desc');
   openModal(`
     <div class="ch"><b style="font-size:17px">${esc(c.name)}</b><button class="ghost sm" onclick="closeModal()">${lineIcon(ICON.close)}<span>Закрыть</span></button></div>
     <div class="form">
@@ -1602,7 +1711,7 @@ async function openContact(id) {
       <label style="grid-column:1/-1">Ссылка<input id="cLinkM" value="${esc(c.link || '')}"></label>
     </div>
     <h3 style="margin:18px 0 8px">Заказы клиента (${linked.length})</h3>
-    <div class="tbl-wrap"><table>${linked.map(o => `<tr style="cursor:pointer" onclick="closeModal();openOrder('${o.id}')"><td><span class="pill brand">${orderNo(o)}</span></td><td>${esc(o.product_name)} × ${o.qty}</td><td><b>${money(orderSum(o))}</b></td><td>${stageBadge(o.stage)}</td></tr>`).join('') || '<tr><td class="muted">Заказов пока нет</td></tr>'}</table></div>
+    <div class="tbl-wrap"><table>${linked.map(o => `<tr style="cursor:pointer" onclick="closeModal();openOrder('${o.id}')"><td><span class="pill brand">${orderNo(o)}</span></td><td>${esc(orderTitle(o))} × ${orderQuantity(o)}</td><td><b>${money(orderSum(o))}</b></td><td>${stageBadge(o.stage)}</td></tr>`).join('') || '<tr><td class="muted">Заказов пока нет</td></tr>'}</table></div>
     <div class="row-end"><button onclick="saveContactCard('${c.id}')">${lineIcon(ICON.check)}<span>Сохранить</span></button></div>`);
 }
 async function saveContactCard(id) {
@@ -1720,11 +1829,66 @@ async function toggleTask(id, done) {
 }
 
 // ---------- товары и затраты (владелец) ----------
-function productFields(id, p) {
+
+/* Product quantity tiers and optional source-specific commission. */
+function tierRow(t={}){
+  return `<div class="tier-row"><label>От, шт.<input class="tier-min" type="number" min="1" max="2147483647" step="1" inputmode="numeric" value="${esc(t.min??'')}"></label><label>До, шт.<output class="tier-max">—</output></label><label>Цена, ₽<input class="tier-value" type="number" min="0.01" max="1000000000" step="0.01" inputmode="decimal" value="${esc(t.price??'')}"></label><button type="button" class="ghost tier-remove" aria-label="Удалить диапазон">${lineIcon(ICON.erase)}</button></div>`;
+}
+function tierFields(id,p){
+  const tiers=Array.isArray(p.price_tiers)?p.price_tiers:[];
+  return `<div class="tier-settings"><label>Тип цены<select id="tierMode_${id}"><option value="fixed"${tiers.length?'':' selected'}>Фиксированная</option><option value="tiers"${tiers.length?' selected':''}>По тиражу</option></select></label>
+    <div id="tierPanel_${id}" class="tier-panel"${tiers.length?'':' hidden'}><p class="muted">Укажите нижнюю границу каждого диапазона. Верхняя рассчитывается автоматически.</p><div class="tier-rows">${tiers.map(tierRow).join('')}</div><button type="button" class="ghost tier-add">${lineIcon(ICON.plus)}<span>Добавить диапазон</span></button></div></div>`;
+}
+function sourceFeeFields(id,p){
+  const enabled=p.manager_inbound_percent!=null&&p.manager_found_percent!=null;
+  return `<div class="tier-settings source-settings"><label class="source-toggle"><input id="sourceMode_${id}" type="checkbox"${enabled?' checked':''}> Процент по источнику клиента</label><div class="source-rates" id="sourcePanel_${id}"${enabled?'':' hidden'}><label>Входящий / старый, %<input id="inbound_${id}" type="number" min="0" max="100" step="0.01" value="${esc(p.manager_inbound_percent??5)}"></label><label>Найденный, %<input id="found_${id}" type="number" min="0" max="100" step="0.01" value="${esc(p.manager_found_percent??10)}"></label><small class="muted">Личный заказ владельца — 0 ₽ менеджеру.</small></div></div>`;
+}
+function bindTierFields(id){
+  const mode=$('tierMode_'+id),panel=$('tierPanel_'+id),base=$('ps_'+id),rows=panel.querySelector('.tier-rows');
+  const source=$('sourceMode_'+id),sourcePanel=$('sourcePanel_'+id);
+  const refresh=()=>{
+    const use=mode.value==='tiers';panel.hidden=!use;base.readOnly=use;
+    if(use&&!rows.children.length)rows.insertAdjacentHTML('beforeend',tierRow({min:1,price:base.value||''}));
+    const sorted=[...rows.children].sort((a,b)=>num(a.querySelector('.tier-min').value)-num(b.querySelector('.tier-min').value));
+    sorted.forEach((row,i)=>{const n=sorted[i+1];row.querySelector('.tier-max').textContent=n&&num(n.querySelector('.tier-min').value)>0?String(num(n.querySelector('.tier-min').value)-1):'∞';});
+    if(use&&sorted.length)base.value=sorted[0].querySelector('.tier-value').value;
+    sourcePanel.hidden=!source.checked;
+    $('pt_'+id).disabled=source.checked;$('pv_'+id).disabled=source.checked;
+    panel.querySelector('.tier-add').disabled=rows.children.length>=100;
+  };
+  mode.addEventListener('change',refresh);source.addEventListener('change',refresh);
+  panel.addEventListener('input',refresh);
+  panel.addEventListener('click',e=>{
+    const remove=e.target.closest('.tier-remove'),add=e.target.closest('.tier-add');
+    if(remove){remove.closest('.tier-row').remove();refresh();}
+    else if(add&&rows.children.length<100){const next=Math.max(0,...[...rows.querySelectorAll('.tier-min')].map(x=>num(x.value)))+1;rows.insertAdjacentHTML('beforeend',tierRow({min:next}));refresh();rows.lastElementChild.querySelector('.tier-min').focus();}
+  });refresh();
+}
+function readTierFields(id){
+  const mode=$('tierMode_'+id);if(!mode)return {};
+  const use=mode.value==='tiers';
+  const rows=[...$('tierPanel_'+id).querySelectorAll('.tier-row')];
+  const tiers=use?rows.map(r=>({min:r.querySelector('.tier-min').valueAsNumber,price:r.querySelector('.tier-value').valueAsNumber})).sort((a,b)=>a.min-b.min):[];
+  if(use&&(!tiers.length||tiers[0].min!==1||tiers.some((t,i)=>!Number.isInteger(t.min)||t.min<1||t.min>2147483647||!Number.isFinite(t.price)||t.price<=0||t.price>1000000000||Math.abs(t.price*100-Math.round(t.price*100))>0.00001||(i>0&&tiers[i-1].min===t.min)))){
+    toast('Сетка цен: первый тираж 1, границы уникальны, цены положительны.',true);return null;
+  }
+  const enabled=$('sourceMode_'+id).checked;
+  const inbound=$('inbound_'+id).valueAsNumber,found=$('found_'+id).valueAsNumber;
+  if(enabled&&(!Number.isFinite(inbound)||!Number.isFinite(found)||inbound<0||inbound>100||found<0||found>100)){toast('Укажите оба процента от 0 до 100.',true);return null;}
+  return {price_tiers:tiers,manager_inbound_percent:enabled?inbound:null,manager_found_percent:enabled?found:null,...(use?{sale_price:tiers[0].price}:{})};
+}
+async function setProductActive(pid,active){
+  if(me?.role!=='owner')return;
+  if(!confirm(active?'Вернуть товар в каталог?':'Убрать товар из выбора в новых заказах? Старые заказы сохранятся.'))return;
+  try{const rows=await upd('products',pid,{active});if(rows?.[0]?.id!==pid)throw Error('Изменение не подтверждено');toast(active?'Товар возвращён':'Товар в архиве');rerender();}catch(e){toast(e.message,true);}
+}
+
+function productFields(id, p, tierEnabled=false) {
   return `<div class="product-groups">
     <section class="product-group"><h4>${lineIcon(ICON.products)}<span>Товар и цена</span></h4><div class="form product-grid">
       <label>Название<input id="pn_${id}" value="${esc(p.name)}"></label>
       <label>Цена продажи за шт., ₽<input id="ps_${id}" type="number" min="0.01" step="0.01" inputmode="decimal" value="${esc(p.sale_price ?? '')}"></label>
+      ${tierEnabled?tierFields(id,p):''}
     </div></section>
     <section class="product-group"><h4>${lineIcon(ICON.calc)}<span>Дизайн</span></h4><div class="form product-grid">
       <label>Оплата дизайна клиентом<select id="pgm_${id}">
@@ -1741,11 +1905,13 @@ function productFields(id, p) {
       <label>Реклама, % от суммы заказа${nf('pa_' + id, p.ad_percent)}</label>
       <label>Плата менеджера<select id="pt_${id}"><option value="fixed"${p.manager_fee_type !== 'percent' ? ' selected' : ''}>₽ за шт.</option><option value="percent"${p.manager_fee_type === 'percent' ? ' selected' : ''}>% от сделки</option></select></label>
       <label>Значение (₽ или %)${nf('pv_' + id, p.manager_fee_value)}</label>
+      ${tierEnabled?sourceFeeFields(id,p):''}
     </div></section>
   </div>`;
 }
 function readProductFields(id) {
   const designPrice = $('pg_' + id);
+  const pricing=readTierFields(id);if(pricing===null)return null;
   return {
     name: $('pn_' + id).value.trim(),
     sale_price: Number.isNaN($('ps_' + id).valueAsNumber) ? null : $('ps_' + id).valueAsNumber,
@@ -1755,16 +1921,17 @@ function readProductFields(id) {
     delivery_cost: num($('pd_' + id).value),
     ad_percent: num($('pa_' + id).value),
     manager_fee_type: $('pt_' + id).value,
-    manager_fee_value: num($('pv_' + id).value)
+    manager_fee_value: num($('pv_' + id).value),
+    ...pricing
   };
 }
 let expandedProducts = new Set();
-function productCard(p, costs) {
+function productCard(p, costs, tierEnabled=false) {
   const list = costs.filter(c => c.product_id === p.id);
   const one = calcOrder(p, 1, 0, costs).cost;
-  return `<details class="card product-saved-card" data-product-id="${esc(p.id)}"${expandedProducts.has(p.id)?' open':''}><summary class="product-catalog-summary"><span class="product-catalog-name" id="productTitle_${p.id}">${esc(p.name || 'Без названия')}</span><span class="product-catalog-price">${p.sale_price==null?'Не задана':money(p.sale_price)+' / шт.'}</span><svg class="product-catalog-chevron" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary><div class="product-catalog-body"><div class="product-catalog-tools"><button type="button" class="ghost sm" onclick="renameProduct('${p.id}',this)">${lineIcon(ICON.edit)}<span>Переименовать</span></button></div><p class="muted product-cost-caption">Себестоимость при заказе из 1 шт.: <b>${money(one)}</b></p>
-    ${productFields(p.id, p)}
-    <div class="row-end"><button class="danger sm" onclick="removeRow('products','${p.id}')">${lineIcon(ICON.erase)}<span>Удалить товар</span></button><button onclick="saveProduct('${p.id}')">${lineIcon(ICON.check)}<span>Сохранить</span></button></div>
+  return `<details class="card product-saved-card" data-product-id="${esc(p.id)}"${expandedProducts.has(p.id)?' open':''}><summary class="product-catalog-summary"><span class="product-catalog-name" id="productTitle_${p.id}">${esc(p.name || 'Без названия')}</span><span class="product-catalog-price">${Array.isArray(p.price_tiers)&&p.price_tiers.length?'от '+money(Math.min(...p.price_tiers.map(t=>num(t.price))))+' / шт.':p.sale_price==null?'Не задана':money(p.sale_price)+' / шт.'}</span><svg class="product-catalog-chevron" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary><div class="product-catalog-body"><div class="product-catalog-tools"><button type="button" class="ghost sm" onclick="renameProduct('${p.id}',this)">${lineIcon(ICON.edit)}<span>Переименовать</span></button></div><p class="muted product-cost-caption">Себестоимость при заказе из 1 шт.: <b>${money(one)}</b></p>
+    ${productFields(p.id,p,tierEnabled)}
+    <div class="row-end"><button class="ghost sm" onclick="setProductActive('${p.id}',${p.active===false})">${lineIcon(ICON.products)}<span>${p.active===false?'Вернуть в каталог':'В архив'}</span></button><button onclick="saveProduct('${p.id}')">${lineIcon(ICON.check)}<span>Сохранить</span></button></div>
     <h3 style="margin:20px 0 8px">Доп. статьи затрат</h3>
     <div class="tbl-wrap"><table>${list.map(c => `<tr><td>${esc(c.name)}</td><td><b>${money(c.amount)}</b></td><td class="muted">${c.per_unit ? 'за штуку' : 'за весь заказ'}</td><td style="text-align:right"><button type="button" class="danger x" aria-label="Удалить статью затрат" title="Удалить статью затрат" onclick="removeRow('product_costs','${c.id}')">${lineIcon(ICON.erase)}</button></td></tr>`).join('') || '<tr><td class="muted">Статей нет</td></tr>'}</table></div>
     <div class="row"><label style="flex:2;min-width:160px">Статья<input id="cn_${p.id}" placeholder="дизайн, упаковка"></label>
@@ -1779,6 +1946,8 @@ async function products() {
   ]);
   if(route !== 'products') return;
   expandedProducts = new Set(prods.filter(p=>expandedProducts.has(p.id)).map(p=>p.id));
+  const tierEnabled=await supportsOrderExtras();if(route!=='products')return;
+  const activeProds=prods.filter(p=>p.active!==false), archivedProds=prods.filter(p=>p.active===false);
   const fixedTotal = fixed.filter(f => f.active).reduce((s, f) => s + num(f.amount), 0);
   $('main').innerHTML = `<div class="ph"><div><h2>Товары и затраты</h2><p>Цены продажи, тарифы на дизайн и расходы по товарам</p></div></div>
     <div class="card"><div class="ch"><h3>Обязательные платежи в месяц</h3><span class="pill bad">${money(fixedTotal)} в месяц</span></div>
@@ -1786,9 +1955,11 @@ async function products() {
       <div class="row"><label style="flex:2;min-width:160px">Название<input id="fxName" placeholder="например, интернет"></label>
         <label>Сумма, ₽${nf('fxAmt', '0')}</label><button onclick="addFixed()">${lineIcon(ICON.plus)}<span>Добавить</span></button></div></div>
     <div class="card"><div class="ch"><h3>Новый товар</h3></div>
-      ${productFields('new', { name: '', unit_cost: 0, delivery_cost: 0, ad_percent: 0, manager_fee_type: 'fixed', manager_fee_value: 0 })}
+      ${productFields('new', { name: '', unit_cost: 0, delivery_cost: 0, ad_percent: 0, manager_fee_type: 'fixed', manager_fee_value: 0 },tierEnabled)}
       <div class="row-end"><span id="pMsg" class="muted"></span><button onclick="saveNewProduct()">${lineIcon(ICON.plus)}<span>Добавить товар</span></button></div></div>
-    <section class="product-catalog-list" aria-label="Сохранённые товары"><div class="product-catalog-heading"><h3>Сохранённые товары</h3><span class="muted">${prods.length}</span></div>${prods.map(p => productCard(p, costs)).join('') || '<p class="muted">Товаров пока нет.</p>'}</section>`;
+    <section class="product-catalog-list" aria-label="Сохранённые товары"><div class="product-catalog-heading"><h3>Сохранённые товары</h3><span class="muted">${activeProds.length}</span></div>${activeProds.map(p => productCard(p,costs,tierEnabled)).join('') || '<p class="muted">Товаров пока нет.</p>'}</section>
+    ${archivedProds.length?`<details class="card catalog-archive"><summary>Архив товаров (${archivedProds.length})</summary><div class="product-catalog-list">${archivedProds.map(p=>productCard(p,costs,tierEnabled)).join('')}</div></details>`:''}`;
+  if(tierEnabled)for(const id of ['new',...prods.map(p=>p.id)])bindTierFields(id);
   $('main').querySelectorAll('.product-saved-card').forEach(card=>card.addEventListener('toggle',()=>{
     if(!card.isConnected)return;
     if(card.open)expandedProducts.add(card.dataset.productId);else expandedProducts.delete(card.dataset.productId);
@@ -1796,6 +1967,7 @@ async function products() {
 }
 async function saveNewProduct() {
   const f = readProductFields('new');
+  if (!f)return;
   if (!f.name) { $('pMsg').textContent = 'Введите название'; return; }
   if (!$('ps_new').reportValidity() || !$('pg_new').reportValidity()) return;
   if (f.sale_price == null) { $('pMsg').textContent = 'Укажите цену продажи за штуку'; return; }
@@ -1850,6 +2022,7 @@ function renameProduct(pid, opener) {
 }
 async function saveProduct(pid) {
   const f = readProductFields(pid);
+  if (!f)return;
   if (!f.name) { toast('Название не может быть пустым', true); return; }
   if (!$('ps_' + pid).reportValidity() || !$('pg_' + pid).reportValidity()) return;
   try { const rows = await upd('products', pid, f); if(rows?.[0]?.id!==pid)throw new Error('База не подтвердила сохранение товара.'); toast('Сохранено'); rerender(); } catch (err) { toast(err.message, true); }
@@ -2028,12 +2201,16 @@ function bindPayrollRecord(account){
 async function reports() {
   const [orders, products, costs, payrollEco] = await Promise.all([q('orders', 'select=*'), q('products', 'select=*'), q('product_costs', 'select=*'), payrollSafe('olivka_payroll_order_economics',{})]);
   if(route!=='reports')return;
-  const byProduct = {};
+  const byProduct = Object.create(null);
   orders.filter(o => o.stage !== 'cancelled').forEach(o => {
-    const k = o.product_name || '—';
-    const e = orderEconomics(o, products, costs, payrollEco.data?.[o.id]);
-    byProduct[k] = byProduct[k] || { n: 0, qty: 0, amount: 0, profit: 0 };
-    byProduct[k].n++; byProduct[k].qty += num(o.qty); byProduct[k].amount += e.amount; byProduct[k].profit += e.profit;
+    const counted=new Set();
+    orderLines(o).forEach((line,index)=>{
+      const k=line.product_name||'—';
+      const e=orderLineEconomics(line,products,costs,orderLineSnapshot(payrollEco.data?.[o.id],line,index));
+      byProduct[k] ||= {n:0,qty:0,amount:0,profit:0};
+      if(!counted.has(k)){byProduct[k].n++;counted.add(k);}
+      byProduct[k].qty+=num(line.qty);byProduct[k].amount+=e.amount;byProduct[k].profit+=e.profit;
+    });
   });
   const live = orders.filter(o => o.stage !== 'cancelled');
   const stageIdx = s => STAGES.findIndex(x => x[0] === s);
@@ -2503,7 +2680,8 @@ function toCsv(rows) {
 }
 async function exportCsv(table) {
   const rows = await q(table, 'select=*');
-  const blob = new Blob(['\ufeff' + toCsv(rows)], { type: 'text/csv;charset=utf-8' });
+  const exportRows=table==='orders'?rows.map(o=>({...o,extra_items:JSON.stringify(orderExtras(o)),all_products:orderTitle(o),total_quantity:orderQuantity(o),total_amount:orderSum(o)})):rows;
+  const blob = new Blob(['\ufeff' + toCsv(exportRows)], { type: 'text/csv;charset=utf-8' });
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = table + '.csv'; a.click();
 }
 function parseCsv(text) {
