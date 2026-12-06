@@ -382,8 +382,8 @@ body{background:var(--bg);color:var(--ink);font-family:Inter,system-ui,-apple-sy
   }
   #main[data-route=tasks] table.m-tasks tbody>tr:not(:has(>td[colspan])){
     display:grid!important;
-    grid-template-columns:44px minmax(0,1fr) 44px!important;
-    grid-template-areas:"check title action" "assignee assignee assignee" "author author deadline"!important;
+    grid-template-columns:44px minmax(0,1fr) minmax(0,1fr) 44px!important;
+    grid-template-areas:"check title title action" "assignee assignee assignee assignee" "author author deadline deadline"!important;
     gap:7px 8px!important;align-items:center;min-height:0;height:auto!important;
     padding:10px!important;margin:0 0 9px!important;
     border:1px solid var(--line);border-radius:13px;background:var(--card);box-shadow:none!important;
@@ -414,9 +414,9 @@ body{background:var(--bg);color:var(--ink);font-family:Inter,system-ui,-apple-sy
     transform:translateY(-50%);pointer-events:none;color:var(--muted);font-size:14px;line-height:1.2;
     white-space:nowrap;max-width:calc(100% - 58px);overflow:hidden;
   }
-  .olive-date.is-empty:not(:focus-within) .olive-date-placeholder{display:block}
-  .olive-date.is-empty:not(:focus-within) .olive-date-input{color:transparent!important}
-  .olive-date.is-empty:not(:focus-within) .olive-date-input::-webkit-datetime-edit{opacity:0}
+  .olive-date.is-empty:not(:has(.olive-date-input:focus)) .olive-date-placeholder{display:block}
+  .olive-date.is-empty:not(:has(.olive-date-input:focus)) .olive-date-input{color:transparent!important}
+  .olive-date.is-empty:not(:has(.olive-date-input:focus)) .olive-date-input::-webkit-datetime-edit{opacity:0}
   .shell #main:not([data-route=calc]){padding-bottom:calc(var(--phone-nav-height,76px) + env(safe-area-inset-bottom) + 32px)}
 }
 @keyframes mobile-order-enter{from{border-color:var(--brand);box-shadow:0 0 0 2px var(--brand-soft)}to{border-color:var(--line);box-shadow:var(--sh)}}
@@ -424,6 +424,9 @@ body{background:var(--bg);color:var(--ink);font-family:Inter,system-ui,-apple-sy
  #main[data-route=home] .stats>.stat{padding:11px 9px}
  #main[data-route=home] .stats>.stat>b{font-size:19px}
  #main[data-route=home] .stats>.stat.featured>b{font-size:28px}
- #main[data-route=tasks] table.m-tasks tbody>tr:not(:has(>td[colspan])){grid-template-columns:36px minmax(0,1fr) 44px!important}
+ #main[data-route=tasks] table.m-tasks tbody>tr:not(:has(>td[colspan])){grid-template-columns:36px minmax(0,1fr) minmax(0,1fr) 44px!important}
 }
 @media(prefers-reduced-motion:reduce){#main[data-route=orders] .orders-table .order-record-new{animation:none}}
+
+.olive-date-placeholder{display:none}
+@media(max-width:767px){.olive-date.is-empty:not(:has(.olive-date-input:focus)) .olive-date-placeholder{display:block}}
