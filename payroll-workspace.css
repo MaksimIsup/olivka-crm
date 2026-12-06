@@ -94,3 +94,12 @@
   .payroll-entry-amount{grid-column:2;text-align:left;font-size:16px}
 }
 @media(prefers-reduced-motion:reduce){#main .payroll-home-card{transition:none}}
+
+/* Catalog rename: compact controls, readable long names. */
+#main .product-saved-card .ch{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 12px;margin-bottom:8px}
+#main .product-saved-card .ch h3{flex:1 1 145px;min-width:0;overflow-wrap:anywhere}
+#main .product-saved-card .ch button{flex:0 0 auto;max-width:100%;min-height:36px}
+#main .product-cost-caption{font-size:12px;line-height:1.4;margin:0 0 12px}
+#renameProductForm .muted{font-size:13px;line-height:1.45;margin:12px 0}
+#renameProductForm #renameProductError[hidden]{display:none}
+@media(max-width:767px){#main .product-saved-card .ch button{min-height:44px}#renameProductForm .mf{flex-wrap:wrap;gap:8px}#renameProductForm .mf button{flex:1 1 120px;min-height:44px}}

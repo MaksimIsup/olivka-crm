@@ -38,6 +38,7 @@ const ICON = {
   previous: 'M14.75 6.5 9.25 12l5.5 5.5',
   next: 'M9.25 6.5 14.75 12l-5.5 5.5',
   copy: 'M15 16.5v1.75c0 .97-.78 1.75-1.75 1.75h-7.5C4.78 20 4 19.22 4 18.25v-7.5C4 9.78 4.78 9 5.75 9H7.5 M9 5.75C9 4.78 9.78 4 10.75 4h7.5c.97 0 1.75.78 1.75 1.75v7.5c0 .97-.78 1.75-1.75 1.75h-7.5C9.78 15 9 14.22 9 13.25v-7.5Z',
+  edit: 'M13.5 6.5l4 4M4.5 19.5l4.5-1 10-10a2.8 2.8 0 0 0-4-4l-10 10-0.5 5z',
   erase: 'M4.5 7.5h15M9 7.5V6c0-.83.67-1.5 1.5-1.5h3c.83 0 1.5.67 1.5 1.5v1.5M7 7.5l.65 10.4c.06.9.8 1.6 1.7 1.6h5.3c.9 0 1.64-.7 1.7-1.6L17 7.5M10.3 11v5m3.4-5v5',
   external: 'M13.5 5.5h5v5m0-5-7 7m6 1.5v3A1.5 1.5 0 0 1 16 18.5H7A1.5 1.5 0 0 1 5.5 17V8A1.5 1.5 0 0 1 7 6.5h3',
   upload: 'M12 14V4.5m0 0-3.5 3.5M12 4.5 15.5 8M5.5 13.5V17c0 1.1.9 2 2 2h9c1.1 0 2-.9 2-2v-3.5',
@@ -1737,7 +1738,7 @@ function readProductFields(id) {
 function productCard(p, costs) {
   const list = costs.filter(c => c.product_id === p.id);
   const one = calcOrder(p, 1, 0, costs).cost;
-  return `<div class="card"><div class="ch"><h3>${esc(p.name || 'Без названия')}</h3><span class="muted">Себестоимость при заказе из 1 шт.: <b>${money(one)}</b></span></div>
+  return `<div class="card product-saved-card"><div class="ch"><h3><span id="productTitle_${p.id}">${esc(p.name || 'Без названия')}</span></h3><button type="button" class="ghost sm" onclick="renameProduct('${p.id}',this)">${lineIcon(ICON.edit)}<span>Переименовать</span></button></div><p class="muted product-cost-caption">Себестоимость при заказе из 1 шт.: <b>${money(one)}</b></p>
     ${productFields(p.id, p)}
     <div class="row-end"><button class="danger sm" onclick="removeRow('products','${p.id}')">${lineIcon(ICON.erase)}<span>Удалить товар</span></button><button onclick="saveProduct('${p.id}')">${lineIcon(ICON.check)}<span>Сохранить</span></button></div>
     <h3 style="margin:20px 0 8px">Доп. статьи затрат</h3>
@@ -1770,11 +1771,58 @@ async function saveNewProduct() {
   if (f.sale_price == null) { $('pMsg').textContent = 'Укажите цену продажи за штуку'; return; }
   try { await ins('products', f); toast('Товар добавлен'); rerender(); } catch (err) { toast(err.message, true); }
 }
+function renameProduct(pid, opener) {
+  if (me?.role !== 'owner') return;
+  const input = $('pn_' + pid), title = $('productTitle_' + pid);
+  if (!input || !title) return;
+  const before = title.textContent;
+  const modal = openModal(`<form id="renameProductForm"><h3 id="renameProductHeading">Переименовать товар</h3>
+    <div class="form"><label style="grid-column:1/-1">Новое название<input id="renameProductName" value="${esc(input.value)}" required autocomplete="off"></label></div>
+    <p class="muted">Изменится только название в каталоге. Уже оформленные заказы сохранят прежнее название.</p>
+    <p id="renameProductError" class="err" role="alert" hidden></p>
+    <div class="mf"><button type="button" class="ghost" onclick="closeModal()">Отмена</button><button type="submit">${lineIcon(ICON.check)}<span>Сохранить</span></button></div>
+  </form>`);
+  if (!modal) return;
+  modal.firstElementChild.setAttribute('aria-labelledby','renameProductHeading');
+  modal.firstElementChild.setAttribute('aria-modal','true');
+  $('app').inert = true;
+  modal.afterClose = () => {$('app').inert=false; if(opener?.isConnected)opener.focus({preventScroll:true});};
+  const form=$('renameProductForm'),field=$('renameProductName'),error=$('renameProductError'),submit=form.querySelector('button[type=submit]');
+  let saving=false;
+  modal.beforeClose=()=>!saving;
+  field.focus();field.select();
+  form.addEventListener('keydown',event=>{
+    if(event.key!=='Tab')return;
+    const list=[...form.querySelectorAll('input,button')].filter(e=>!e.disabled);
+    if(!list.length)return;
+    if(event.shiftKey&&document.activeElement===list[0]){event.preventDefault();list.at(-1).focus();}
+    else if(!event.shiftKey&&document.activeElement===list.at(-1)){event.preventDefault();list[0].focus();}
+  });
+  field.addEventListener('input',()=>{field.setCustomValidity('');error.hidden=true;});
+  form.addEventListener('submit',async event=>{
+    event.preventDefault();
+    if(saving)return;
+    const name=field.value.trim();
+    field.setCustomValidity(name?'':'Введите название товара');
+    if(!field.reportValidity())return;
+    if(name===before){input.value=name;closeModal();return;}
+    saving=true;submit.disabled=true;field.readOnly=true;error.hidden=true;
+    submit.querySelector('span').textContent='Сохраняем…';
+    try{
+      const rows=await upd('products',pid,{name});
+      if(rows?.[0]?.id!==pid || rows[0].name!==name)throw new Error('База не подтвердила изменение названия.');
+      if(input.isConnected)input.value=rows[0].name;
+      if(title.isConnected)title.textContent=rows[0].name;
+      closeModal({force:true});toast('Название товара изменено');
+    }catch(err){error.textContent=err.message;error.hidden=false;}
+    finally{saving=false;submit.disabled=false;field.readOnly=false;submit.querySelector('span').textContent='Сохранить';}
+  });
+}
 async function saveProduct(pid) {
   const f = readProductFields(pid);
   if (!f.name) { toast('Название не может быть пустым', true); return; }
   if (!$('ps_' + pid).reportValidity() || !$('pg_' + pid).reportValidity()) return;
-  try { await upd('products', pid, f); toast('Сохранено'); rerender(); } catch (err) { toast(err.message, true); }
+  try { const rows = await upd('products', pid, f); if(rows?.[0]?.id!==pid)throw new Error('База не подтвердила сохранение товара.'); toast('Сохранено'); rerender(); } catch (err) { toast(err.message, true); }
 }
 async function saveCost(pid) {
   const n = $('cn_' + pid).value.trim();
