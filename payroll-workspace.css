@@ -1,0 +1,96 @@
+/* Olivka payroll: same palette, accessible controls and responsive cards. */
+#main .payroll-home-card{
+  display:flex;align-items:center;gap:14px;min-width:0;margin:0 0 16px;
+  padding:17px 18px;border:1px solid var(--line);border-radius:16px;background:var(--card);
+  box-shadow:var(--sh);color:var(--ink);text-decoration:none;
+  transition:border-color 150ms,box-shadow 150ms,background-color 150ms;
+}
+#main .payroll-home-card:hover{border-color:var(--brand);background:var(--card);box-shadow:0 5px 16px #39302312}
+.payroll-home-icon{
+  flex:0 0 48px;width:48px;height:48px;display:grid;place-items:center;
+  border-radius:12px;background:var(--brand-soft);color:var(--brand-d)
+}
+.payroll-home-icon svg{width:24px;height:24px}
+.payroll-home-value{flex:1;display:grid;gap:3px;min-width:0}
+.payroll-home-value>span{font-size:13px;font-weight:600;color:var(--muted)}
+.payroll-home-value>strong{font-size:clamp(23px,3vw,34px);line-height:1.15;letter-spacing:-.03em;color:var(--brand-d);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.payroll-home-value>small{font-size:12px;color:var(--muted);line-height:1.4;overflow-wrap:anywhere}
+.payroll-home-link{display:flex;align-items:center;gap:8px;flex-shrink:0;font-size:13px;font-weight:600;color:var(--brand-d)}
+.payroll-home-link svg{flex:none}
+#main .payroll-notice{display:flex;align-items:center;justify-content:space-between;gap:12px}
+#main .payroll-notice p{margin:5px 0 0;font-size:12px;line-height:1.4;color:var(--muted)}
+#main .payroll-notice .order-action{flex:none}
+#main[data-route=payroll] .payroll-toolbar{padding:14px 16px}
+.payroll-filter-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;gap:12px 16px}
+.payroll-filter-grid>label{display:flex;flex-direction:column;min-width:0;gap:6px;color:var(--ink2);font-size:13px;font-weight:600;line-height:1.35}
+.payroll-filter-grid>label>input,.payroll-filter-grid .olive-select,.payroll-filter-grid .olive-date{width:100%;min-width:0;max-width:100%}
+.payroll-balance{display:grid;gap:11px;padding:24px 25px;margin-bottom:19px;border-radius:17px;background:#424c32;color:#fff;box-shadow:0 8px 20px #39302315}
+.payroll-balance-head{display:flex;align-items:center;justify-content:space-between;gap:9px;min-width:0}
+.payroll-balance-head>span{display:flex;align-items:center;gap:8px;font-size:13px;color:#e3e9d8;font-weight:600}
+.payroll-balance-head svg{flex:none}
+.payroll-balance-head>small{color:#e3e9d8;font-size:12px;text-align:right;overflow-wrap:anywhere}
+.payroll-balance>strong{font-size:clamp(34px,4vw,47px);letter-spacing:-.035em;font-weight:750;line-height:1.16;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.payroll-balance>p{margin:0;color:#e3e9d8;font-size:12px;line-height:1.5}
+.payroll-balance-totals{display:flex;flex-wrap:wrap;gap:12px 28px;border-top:1px solid #ffffff27;padding-top:13px}
+.payroll-balance-totals>div{display:grid;gap:4px;min-width:0;flex:1 1 125px}
+.payroll-balance-totals span{font-size:12px;color:#e3e9d8}
+.payroll-balance-totals b{font-size:18px;line-height:1.25;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.payroll-section-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin:0 0 10px}
+.payroll-section-head h3{margin:0;font-size:17px;color:var(--ink);text-transform:capitalize}
+.payroll-section-head .muted{font-size:12px}
+.payroll-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:11px;margin:0 0 16px}
+.payroll-metric{display:flex;flex-direction:column;align-items:flex-start;gap:8px;min-width:0;padding:16px 14px;border:1px solid var(--line);border-radius:14px;background:var(--card);box-shadow:var(--sh)}
+.payroll-metric>span{font-size:12px;line-height:1.35;color:var(--muted);min-height:2.7em}
+.payroll-metric>strong{font-size:clamp(20px,2.4vw,28px);line-height:1.2;color:var(--brand-d);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.payroll-metric>small{font-size:11px;line-height:1.35;color:var(--muted)}
+.payroll-warning{padding:11px 13px;margin:0 0 13px;border:1px solid #e6d4c6;border-radius:10px;background:var(--accent-soft);color:#773a29;font-size:13px;line-height:1.45;overflow-wrap:anywhere}
+#main .payroll-record .ch h3>.ui-icon,#main .payroll-history .ch h3>.ui-icon{display:none}
+#main .payroll-record .ch h3>.ui-icon:first-child,#main .payroll-history .ch h3>.ui-icon:first-child{display:inline-block}
+.payroll-record .muted{font-size:12px;line-height:1.45;margin:12px 0}
+.payroll-record-footer{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-top:12px;border-top:1px solid var(--line)}
+.payroll-record-footer>div{display:grid;gap:4px;min-width:0}
+.payroll-record-footer>div>span{color:var(--muted);font-size:12px}
+.payroll-record-footer b{color:var(--brand-d);font-size:22px;line-height:1.2;overflow-wrap:anywhere}
+#main .payroll-record-footer button[type=submit]{background:var(--accent);border:1px solid var(--accent);color:white;min-height:44px;max-width:100%;flex-shrink:0}
+#main .payroll-record-footer button[type=submit]:hover{background:var(--accent-hover);border-color:var(--accent-hover)}
+#payrollRecordError{margin:12px 0 0;line-height:1.4;overflow-wrap:anywhere}
+#payrollRecordError[hidden]{display:none}
+.payroll-entries{display:grid;gap:0;min-width:0}
+.payroll-entry{display:grid;grid-template-columns:38px minmax(0,1fr) minmax(90px,auto);align-items:start;gap:10px;padding:12px 0;border-bottom:1px solid var(--line2);min-width:0}
+.payroll-entry:last-child{border-bottom:0}
+.payroll-entry-icon{display:grid;place-items:center;width:34px;height:34px;border-radius:9px;background:var(--brand-soft);color:var(--brand-d)}
+.payroll-entry-icon.out{background:var(--accent-soft);color:#963d27}
+.payroll-entry-text{display:grid;gap:4px;min-width:0;overflow-wrap:anywhere}
+.payroll-entry-text strong{font-size:13px;font-weight:650;line-height:1.35}
+.payroll-entry-text small{font-size:11px;color:var(--muted);line-height:1.35}
+.payroll-entry-text p{margin:0;font-size:12px;color:var(--muted);line-height:1.4}
+.payroll-entry-amount{font-size:15px;text-align:right;line-height:1.35;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;min-width:0}
+.payroll-entry-amount.positive{color:var(--brand-d)}
+.payroll-entry-amount.negative{color:#a44931}
+.payroll-empty{margin:14px 0;color:var(--muted);font-size:13px}
+@media(max-width:1100px){.payroll-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:767px){
+  #main .payroll-home-card{display:grid;grid-template-columns:40px minmax(0,1fr);padding:13px 12px;gap:9px;margin-bottom:12px}
+  .payroll-home-icon{width:40px;height:40px;flex-basis:40px}
+  .payroll-home-value>strong{font-size:26px}
+  .payroll-home-link{grid-column:2;font-size:12px}
+  #main .payroll-notice{align-items:flex-start;flex-direction:column}
+  #main[data-route=payroll] .payroll-toolbar{padding:12px}
+  .payroll-filter-grid{grid-template-columns:minmax(0,1fr);gap:10px}
+  .payroll-balance{padding:17px 15px;gap:9px;border-radius:14px;margin-bottom:15px}
+  .payroll-balance>strong{font-size:clamp(29px,8.5vw,39px)}
+  .payroll-balance-totals{gap:12px}
+  .payroll-balance-totals>div{flex:1 1 105px}
+  .payroll-balance-totals b{font-size:17px}
+  .payroll-balance-head>small{max-width:42%}
+  .payroll-metrics{gap:9px}
+  .payroll-metric{padding:12px 10px;gap:7px;min-height:94px}
+  .payroll-metric>strong{font-size:clamp(18px,5vw,23px)}
+  .payroll-metric>span{min-height:2.7em}
+  .payroll-record-footer{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
+  #main .payroll-record-footer button[type=submit]{width:100%;min-height:44px}
+  .payroll-entry{grid-template-columns:32px minmax(0,1fr);gap:6px 9px}
+  .payroll-entry-icon{width:31px;height:31px;grid-row:1/3}
+  .payroll-entry-amount{grid-column:2;text-align:left;font-size:16px}
+}
+@media(prefers-reduced-motion:reduce){#main .payroll-home-card{transition:none}}
