@@ -107,7 +107,7 @@ document.addEventListener('keydown', e => {
   e.preventDefault();
   closeModal();
 });
-document.addEventListener('visibilitychange', () => { if (!document.hidden && me) loadNotes(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && me) {loadNotes();if(me.role==='manager' && route==='payroll')rerender();} });
 
 function copyField(id) {
   const el = document.getElementById(id);
@@ -261,7 +261,7 @@ async function start() {
   await loadTeam();
   await loadNotes();
   clearInterval(pollTimer);
-  pollTimer = setInterval(() => { if (me) loadNotes(); }, 45000);
+  pollTimer = setInterval(() => { if (me) {loadNotes();if(me.role==='manager' && route==='payroll' && !document.hidden && !openSelectView)payroll().catch(()=>{});} }, 45000);
   go(location.hash.slice(1) || (me.role === 'owner' ? 'home' : 'funnel'));
 }
 
@@ -490,10 +490,10 @@ async function home() {
   ]);
   if(route !== 'home') return;
   orderCache = orders;
-  const month = today().slice(0, 7);
+  const month = payrollDate().slice(0,7);
   const active = orders.filter(o => o.stage !== 'cancelled');
   const inWork = active.filter(o => o.stage !== DONE);
-  const monthOrders = active.filter(o => (o.created_at || '').slice(0, 7) === month);
+  const monthOrders = active.filter(o => o.created_at && payrollDate(new Date(o.created_at)).slice(0,7) === month);
   const m = monthOrders.reduce((s, o) => {
     const e = orderEconomics(o, products, costs, payrollEco.data?.[o.id]);
     return { amount: s.amount + e.amount, profit: s.profit + e.profit, ad: s.ad + e.ad, fee: s.fee + e.fee, designPay: s.designPay + e.designPay, cost: s.cost + e.cost };
@@ -1824,8 +1824,8 @@ async function payrollSafe(name,args) {
   try {return {data:await payrollRPC(name,args),error:null};}
   catch(error){return {data:null,error:error.message||'Ошибка запроса'};}
 }
-function payrollDate(){
-  const p=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Moscow',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date()).map(x=>[x.type,x.value]));
+function payrollDate(date=new Date()){
+  const p=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Moscow',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(date).map(x=>[x.type,x.value]));
   return p.year+'-'+p.month+'-'+p.day;
 }
 const payrollMonthName = value => new Intl.DateTimeFormat('ru-RU',{year:'numeric',month:'long',timeZone:'UTC'}).format(new Date(value.slice(0,7)+'-01T12:00:00Z'));
@@ -1879,7 +1879,7 @@ async function payroll(){
   const current=payrollDate().slice(0,7), period=response.data.period;
   const balance=num(a.balance), months=payrollPeriodOptions(response.data.start_period,current);
   const accountOptions=accounts.map(v=>`<option value="${esc(v.manager_id)}"${v.manager_id===a.manager_id?' selected':''}>${esc(v.name||'Менеджер')}</option>`).join('');
-  $('main').innerHTML=`<div class="ph"><div><h2>${title}</h2><p>Общий баланс не обнуляется при смене месяца</p></div></div>
+  $('main').innerHTML=`<div class="ph"><div><h2>${title}</h2><p>Общий баланс не обнуляется при смене месяца</p></div><button type="button" class="ghost payroll-refresh" onclick="rerender()" aria-label="Обновить баланс">${lineIcon(ICON.refresh)}<span>Обновить</span></button></div>
     <div class="card payroll-toolbar"><div class="payroll-filter-grid">
       ${owner?'<label>Сотрудник<select id="payrollManager">'+accountOptions+'</select></label>':''}
       <label>Период<select id="payrollPeriod"><option value="">Текущий месяц · вся история</option>${months.map(m=>`<option value="${m}"${m===payrollPeriod?' selected':''}>${esc(payrollMonthName(m))}</option>`).join('')}</select></label>
