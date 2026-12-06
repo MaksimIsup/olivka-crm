@@ -22,13 +22,13 @@ alter table public.products add column if not exists manager_found_percent numer
 
 -- Thresholds have implicit upper limits (next minimum minus one).
 create or replace function olivka_private.tier_price(tiers jsonb,qty numeric,base numeric)
-returns numeric language sql immutable set search_path='' as $
+returns numeric language sql immutable set search_path='' as $$
   select coalesce((select (v->>'price')::numeric from jsonb_array_elements(coalesce(tiers,'[]'::jsonb)) v
     where (v->>'min')::numeric<=qty order by (v->>'min')::numeric desc limit 1),base)
-$;
+$$;
 
 create or replace function olivka_private.guard_tier_catalog()
-returns trigger language plpgsql security definer set search_path='' as $
+returns trigger language plpgsql security definer set search_path='' as $$
 declare j jsonb; threshold numeric; price numeric; prev numeric:=0; canonical jsonb:='[]'::jsonb;
 begin
   if tg_op='INSERT' then
@@ -54,27 +54,27 @@ begin
   if jsonb_array_length(canonical)>0 then new.sale_price:=(canonical->0->>'price')::numeric;end if;
   return new;
 end;
-$;
+$$;
 drop trigger if exists olivka_guard_tier_catalog on public.products;
 create trigger olivka_guard_tier_catalog before insert or update on public.products for each row execute function olivka_private.guard_tier_catalog();
 
 -- Customer price schedule is public to authenticated CRM staff; commission settings stay in the owner's catalog.
 create or replace function public.olivka_catalog_price_tiers()
-returns jsonb language plpgsql stable security definer set search_path='' as $
+returns jsonb language plpgsql stable security definer set search_path='' as $$
 declare result jsonb;
 begin
   if auth.uid() is null or not exists(select 1 from public.profiles where user_id=auth.uid() and role in ('owner','manager')) then raise exception 'Нет доступа' using errcode='42501';end if;
   select coalesce(jsonb_object_agg(id::text,price_tiers),'{}'::jsonb) into result from public.products where active;
   return result;
 end;
-$;
+$$;
 revoke all on function public.olivka_catalog_price_tiers() from public,anon,authenticated;
 grant execute on function public.olivka_catalog_price_tiers() to authenticated;
 
 -- Runs after the original catalog-price trigger. Freeze the entire schedule on creation,
 -- so editing quantity later uses the original schedule, not a changed catalog.
 create or replace function olivka_private.apply_order_tiers()
-returns trigger language plpgsql security definer set search_path='' as $
+returns trigger language plpgsql security definer set search_path='' as $$
 begin
   if tg_op='INSERT' then
     select price_tiers into new.price_tier_snapshot from public.products where id=new.product_id;
@@ -90,19 +90,19 @@ begin
   new.price_per_unit:=olivka_private.tier_price(new.price_tier_snapshot,new.qty,new.price_per_unit);
   return new;
 end;
-$;
+$$;
 drop trigger if exists zz_olivka_apply_order_tiers on public.orders;
 create trigger zz_olivka_apply_order_tiers before insert or update on public.orders for each row execute function olivka_private.apply_order_tiers();
 
 create or replace function olivka_private.has_source_fee(p public.products,source text)
-returns boolean language sql immutable set search_path='' as $
+returns boolean language sql immutable set search_path='' as $$
   select coalesce(source in ('inbound','found') and p.manager_inbound_percent is not null and p.manager_found_percent is not null,false)
-$;
+$$;
 create or replace function olivka_private.source_fee(p public.products,source text)
-returns numeric language sql immutable set search_path='' as $
+returns numeric language sql immutable set search_path='' as $$
   select case when olivka_private.has_source_fee(p,source) then case when source='found' then p.manager_found_percent else p.manager_inbound_percent end
     else coalesce(p.manager_fee_value,0) end
-$;
+$$;
 revoke all on function olivka_private.tier_price(jsonb,numeric,numeric),olivka_private.guard_tier_catalog(),
   olivka_private.apply_order_tiers(),olivka_private.has_source_fee(public.products,text),olivka_private.source_fee(public.products,text) from public,anon,authenticated;
 
@@ -413,7 +413,7 @@ grant execute on function public.olivka_payroll_order_economics(uuid) to authent
 -- Consolidate the explicitly approved sticker tariff. Never overwrite an existing
 -- consolidated product. Only archive matching legacy variants with identical settings
 -- and no additional cost rows. Existing orders and their product references stay intact.
-do $
+do $$
 declare created_id uuid; archived_count integer;
 begin
   lock table public.products in share row exclusive mode;
@@ -444,7 +444,7 @@ begin
   get diagnostics archived_count=row_count;
   raise notice 'Создан тарифный товар; архивировано совпадающих карточек: %',archived_count;
 end;
-$;
+$$;
 
 notify pgrst,'reload schema';
 commit;
