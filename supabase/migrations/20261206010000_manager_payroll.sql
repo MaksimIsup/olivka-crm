@@ -54,7 +54,8 @@ create unique index if not exists payroll_fixed_once
   on olivka_private.payroll_entries(manager_id,period) where kind='fixed';
 create index if not exists payroll_entries_manager_period
   on olivka_private.payroll_entries(manager_id,period,created_at desc);
-revoke all on all tables in schema olivka_private from public, anon, authenticated;
+revoke all on olivka_private.payroll_config, olivka_private.payroll_staff,
+  olivka_private.payroll_orders, olivka_private.payroll_entries from public, anon, authenticated;
 
 create or replace function olivka_private.payroll_today()
 returns date language sql stable set search_path=''
@@ -146,7 +147,7 @@ begin
         st.design_rate:=prod.design_price;
       end if;
       if st.design_rate is null then
-        if historical or has_state then review_flag:=true;
+        if historical or (has_state and st.estimated) then review_flag:=true;
         else raise exception 'У товара не задан тариф оплаты дизайна менеджеру' using errcode='23514';
         end if;
       end if;
@@ -297,7 +298,7 @@ begin
     select coalesce(jsonb_agg(to_jsonb(h) order by h.created_at desc,h.id),'[]'::jsonb) into operations
     from (select e.id,e.manager_id,e.kind,e.amount,e.period,e.occurred_on,e.order_id,e.order_no,e.note,e.estimated,e.created_at
       from olivka_private.payroll_entries e
-      where (p_manager is null or e.manager_id=p_manager)
+      where (p_manager is null or e.manager_id=p_manager) and (p_period is null or e.period=selected_period)
       order by e.created_at desc,e.id limit 200) h;
   else operations:='[]'::jsonb; end if;
   return jsonb_build_object('period',to_char(selected_period,'YYYY-MM'),'start_period',to_char(start_value,'YYYY-MM'),
@@ -361,7 +362,11 @@ revoke all on function public.olivka_payroll_overview(uuid,text,boolean),
 grant execute on function public.olivka_payroll_overview(uuid,text,boolean),
   public.olivka_payroll_record(uuid,text,numeric,date,text,uuid),
   public.olivka_payroll_order_economics(uuid) to authenticated;
-revoke all on all functions in schema olivka_private from public,anon,authenticated;
+revoke all on function olivka_private.payroll_today(), olivka_private.payroll_period(text),
+  olivka_private.payroll_is_owner(), olivka_private.payroll_register_staff(),
+  olivka_private.payroll_sync_order(public.orders,boolean,boolean), olivka_private.payroll_order_trigger(),
+  olivka_private.payroll_close_period(date), olivka_private.payroll_report_totals(), olivka_private.payroll_report_closed()
+  from public,anon,authenticated;
 
 -- Lock the two existing tables only during the atomic installation/backfill.
 lock table public.orders in share row exclusive mode;
