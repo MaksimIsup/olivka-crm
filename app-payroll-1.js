@@ -325,6 +325,7 @@ function go(r) {
   const s = ALL_SECTIONS.find(x => x[0] === r);
   if (!s || !canSee(s)) r = me.role === 'owner' ? 'home' : 'funnel';
   const pageChanged = route !== r;
+  if(pageChanged && r==='products') expandedProducts.clear();
   route = r;
   const cur = ALL_SECTIONS.find(x => x[0] === r);
   $('crumb').textContent = cur ? sectionLabel(cur[0],cur[1]) : '';
@@ -1757,10 +1758,11 @@ function readProductFields(id) {
     manager_fee_value: num($('pv_' + id).value)
   };
 }
+let expandedProducts = new Set();
 function productCard(p, costs) {
   const list = costs.filter(c => c.product_id === p.id);
   const one = calcOrder(p, 1, 0, costs).cost;
-  return `<div class="card product-saved-card"><div class="ch"><h3><span id="productTitle_${p.id}">${esc(p.name || 'Без названия')}</span></h3><button type="button" class="ghost sm" onclick="renameProduct('${p.id}',this)">${lineIcon(ICON.edit)}<span>Переименовать</span></button></div><p class="muted product-cost-caption">Себестоимость при заказе из 1 шт.: <b>${money(one)}</b></p>
+  return `<details class="card product-saved-card" data-product-id="${esc(p.id)}"${expandedProducts.has(p.id)?' open':''}><summary class="product-catalog-summary"><span class="product-catalog-name" id="productTitle_${p.id}">${esc(p.name || 'Без названия')}</span><span class="product-catalog-price">${p.sale_price==null?'Не задана':money(p.sale_price)+' / шт.'}</span><svg class="product-catalog-chevron" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary><div class="product-catalog-body"><div class="product-catalog-tools"><button type="button" class="ghost sm" onclick="renameProduct('${p.id}',this)">${lineIcon(ICON.edit)}<span>Переименовать</span></button></div><p class="muted product-cost-caption">Себестоимость при заказе из 1 шт.: <b>${money(one)}</b></p>
     ${productFields(p.id, p)}
     <div class="row-end"><button class="danger sm" onclick="removeRow('products','${p.id}')">${lineIcon(ICON.erase)}<span>Удалить товар</span></button><button onclick="saveProduct('${p.id}')">${lineIcon(ICON.check)}<span>Сохранить</span></button></div>
     <h3 style="margin:20px 0 8px">Доп. статьи затрат</h3>
@@ -1769,12 +1771,14 @@ function productCard(p, costs) {
       <label>Сумма, ₽${nf('ca_' + p.id, '0')}</label>
       <label>Тип<select id="ct_${p.id}"><option value="1">за штуку</option><option value="0">за весь заказ</option></select></label>
       <button class="sm" onclick="saveCost('${p.id}')">${lineIcon(ICON.plus)}<span>Добавить</span></button></div>
-  </div>`;
+  </div></details>`;
 }
 async function products() {
   const [prods, costs, fixed] = await Promise.all([
     q('products', 'select=*&order=name'), q('product_costs', 'select=*'), q('fixed_expenses', 'select=*&order=name')
   ]);
+  if(route !== 'products') return;
+  expandedProducts = new Set(prods.filter(p=>expandedProducts.has(p.id)).map(p=>p.id));
   const fixedTotal = fixed.filter(f => f.active).reduce((s, f) => s + num(f.amount), 0);
   $('main').innerHTML = `<div class="ph"><div><h2>Товары и затраты</h2><p>Цены продажи, тарифы на дизайн и расходы по товарам</p></div></div>
     <div class="card"><div class="ch"><h3>Обязательные платежи в месяц</h3><span class="pill bad">${money(fixedTotal)} в месяц</span></div>
@@ -1784,7 +1788,11 @@ async function products() {
     <div class="card"><div class="ch"><h3>Новый товар</h3></div>
       ${productFields('new', { name: '', unit_cost: 0, delivery_cost: 0, ad_percent: 0, manager_fee_type: 'fixed', manager_fee_value: 0 })}
       <div class="row-end"><span id="pMsg" class="muted"></span><button onclick="saveNewProduct()">${lineIcon(ICON.plus)}<span>Добавить товар</span></button></div></div>
-    ${prods.map(p => productCard(p, costs)).join('') || '<p class="muted">Товаров пока нет.</p>'}`;
+    <section class="product-catalog-list" aria-label="Сохранённые товары"><div class="product-catalog-heading"><h3>Сохранённые товары</h3><span class="muted">${prods.length}</span></div>${prods.map(p => productCard(p, costs)).join('') || '<p class="muted">Товаров пока нет.</p>'}</section>`;
+  $('main').querySelectorAll('.product-saved-card').forEach(card=>card.addEventListener('toggle',()=>{
+    if(!card.isConnected)return;
+    if(card.open)expandedProducts.add(card.dataset.productId);else expandedProducts.delete(card.dataset.productId);
+  }));
 }
 async function saveNewProduct() {
   const f = readProductFields('new');
