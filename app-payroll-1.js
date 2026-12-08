@@ -1704,6 +1704,35 @@ async function listOrderLayouts(id) {
     if(page.length<100)return files;
   }
 }
+function canCopyLayoutImage(file) {
+  return /\.(png|jpe?g|webp|gif|bmp|avif)$/i.test(layoutDecodeName(file.name));
+}
+async function layoutImagePng(id,file) {
+  const r=await layoutRequest('/object/authenticated/'+LAYOUT_BUCKET+'/'+layoutPath(id,file.name));
+  const blob=await r.blob();
+  // Preserve the original PNG bytes when possible.
+  const signature=new Uint8Array(await blob.slice(0,8).arrayBuffer());
+  if(signature.length===8 && [137,80,78,71,13,10,26,10].every((v,i)=>signature[i]===v))
+    return new Blob([blob],{type:'image/png'});
+  const src=URL.createObjectURL(blob);
+  try {
+    const img=new Image();
+    await new Promise((resolve,reject)=>{img.onload=resolve;img.onerror=()=>reject(new Error('Не удалось прочитать изображение'));img.src=src;});
+    const canvas=document.createElement('canvas');
+    canvas.width=img.naturalWidth;canvas.height=img.naturalHeight;
+    const ctx=canvas.getContext('2d');
+    if(!ctx)throw new Error('Не удалось подготовить изображение');
+    ctx.drawImage(img,0,0);
+    return await new Promise((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(new Error('Не удалось подготовить PNG')),'image/png'));
+  } finally {URL.revokeObjectURL(src);}
+}
+function copyOrderLayoutImage(id,file) {
+  if(!window.isSecureContext || !navigator.clipboard?.write || typeof ClipboardItem==='undefined')
+    throw new Error('Браузер не поддерживает копирование изображений. Используйте скачивание.');
+  // Start clipboard.write during the original click, including Safari.
+  const png=Promise.resolve().then(()=>layoutImagePng(id,file));
+  return navigator.clipboard.write([new ClipboardItem({'image/png':png})]);
+}
 async function openOrderLayouts(id,opener) {
   const order=orderCache.find(o=>o.id===id);
   if(!order){toast('Заказ не найден',true);return;}
@@ -1719,7 +1748,7 @@ async function openOrderLayouts(id,opener) {
   async function reload(){
     files=await listOrderLayouts(id);
     if(!active())return;
-    $('layoutList').innerHTML=files.length?files.map((f,i)=>`<div class="order-layout-file"><div><strong>${esc(layoutDecodeName(f.name))}</strong><small>${f.metadata?.size!=null?esc((Number(f.metadata.size)/1024/1024).toFixed(2)+' МБ'):''}</small></div><button type="button" class="order-icon-button" data-layout-download="${i}" title="Скачать оригинал" aria-label="Скачать макет">${lineIcon(ICON.download)}</button>${me.role==='owner'?`<button type="button" class="order-icon-button order-delete-button" data-layout-delete="${i}" title="Удалить макет" aria-label="Удалить макет">${lineIcon(ICON.erase)}</button>`:''}</div>`).join(''):'<p class="muted">Макеты ещё не загружены</p>';
+    $('layoutList').innerHTML=files.length?files.map((f,i)=>`<div class="order-layout-file"><div><strong>${esc(layoutDecodeName(f.name))}</strong><small>${f.metadata?.size!=null?esc((Number(f.metadata.size)/1024/1024).toFixed(2)+' МБ'):''}</small></div>${canCopyLayoutImage(f)?`<button type="button" class="order-icon-button" data-layout-copy="${i}" title="Скопировать изображение" aria-label="Скопировать изображение">${lineIcon(ICON.copy)}</button>`:''}<button type="button" class="order-icon-button" data-layout-download="${i}" title="Скачать оригинал" aria-label="Скачать макет">${lineIcon(ICON.download)}</button>${me.role==='owner'?`<button type="button" class="order-icon-button order-delete-button" data-layout-delete="${i}" title="Удалить макет" aria-label="Удалить макет">${lineIcon(ICON.erase)}</button>`:''}</div>`).join(''):'<p class="muted">Макеты ещё не загружены</p>';
   }
   $('layoutUpload').onclick=async()=>{
     const selected=[...$('layoutFiles').files];
@@ -1741,14 +1770,18 @@ async function openOrderLayouts(id,opener) {
     }finally{setBusy(false);}
   };
   $('layoutList').onclick=async event=>{
-    const download=event.target.closest('[data-layout-download]'),remove=event.target.closest('[data-layout-delete]');
-    if(busy||(!download&&!remove))return;
-    const f=files[Number(download?download.dataset.layoutDownload:remove.dataset.layoutDelete)];
+    const copy=event.target.closest('[data-layout-copy]'),download=event.target.closest('[data-layout-download]'),remove=event.target.closest('[data-layout-delete]');
+    if(busy||(!copy&&!download&&!remove))return;
+    const f=files[Number(copy?copy.dataset.layoutCopy:download?download.dataset.layoutDownload:remove.dataset.layoutDelete)];
     if(!f)return;
     if(remove&&(me.role!=='owner'||!confirm('Удалить макет «'+layoutDecodeName(f.name)+'»?')))return;
     setBusy(true);
     try{
-      if(download){
+      if(copy){
+        message('Копирование…');
+        await copyOrderLayoutImage(id,f);
+        message('Изображение скопировано. Вставьте через Cmd+V или Ctrl+V.');
+      }else if(download){
         message('Скачивание…');
         const r=await layoutRequest('/object/authenticated/'+LAYOUT_BUCKET+'/'+layoutPath(id,f.name));
         const blob=await r.blob(),url=URL.createObjectURL(blob);
