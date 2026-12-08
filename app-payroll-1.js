@@ -680,6 +680,17 @@ function boardVisibleOrders() {
     : orders;
 }
 
+const orderCreatedFormatter = new Intl.DateTimeFormat('ru-RU', {timeZone:'Europe/Moscow', day:'2-digit', month:'2-digit', year:'numeric'});
+function orderCreatedDate(order) {
+  if (!order.created_at) return '';
+  const date = new Date(order.created_at);
+  return Number.isNaN(date.getTime()) ? '' : orderCreatedFormatter.format(date);
+}
+function orderCreatedBadge(order) {
+  const date = orderCreatedDate(order);
+  return date ? `<span class="order-created-date" title="Дата внесения заказа">Создан: <time datetime="${esc(order.created_at)}">${esc(date)}</time></span>` : '';
+}
+
 function boardCardHtml(order) {
   const { date, label, tone } = orderDeadline(order);
   const number = orderNo(order);
@@ -692,6 +703,7 @@ function boardCardHtml(order) {
       <span class="board-card-top"><span class="board-number">${esc(number)}</span>
         ${dateText ? `<time class="board-due ${esc(tone)}" datetime="${esc(order.due_date)}">${esc(dateText)}</time>` : `<span class="board-due">${esc(deadlineLabel || 'Без срока')}</span>`}</span>
       ${dateText && tone && deadlineLabel ? `<span class="board-deadline ${esc(tone)}">${esc(deadlineLabel)}</span>` : ''}
+      ${orderCreatedBadge(order)}
       <span class="board-order-title">${esc(title)} <span class="board-order-quantity">× ${esc(orderQuantity(order))}</span></span>
       <span class="board-buyer">${esc(order.buyer_name || 'Покупатель не указан')}</span>
       <span class="board-card-bottom"><strong>${money(orderSum(order))}</strong><span class="board-manager" title="${esc(teamName(order.manager_id))}">${esc(teamName(order.manager_id))}</span></span>
@@ -1627,7 +1639,7 @@ function orderRow(order, highlightId) {
   const designs = orderDesignQuantity(order);
   const id = esc(order.id);
   return `<tr class="order-record${order.id === highlightId ? ' order-record-new' : ''}" data-order-row="${id}">
-    <td class="order-number"><button type="button" id="order-${id}" data-order-id="${id}" class="order-number-button" aria-label="Открыть заказ ${orderNo(order)}">${orderNo(order)}</button></td>
+    <td class="order-number"><button type="button" id="order-${id}" data-order-id="${id}" class="order-number-button" aria-label="Открыть заказ ${orderNo(order)}">${orderNo(order)}</button>${orderCreatedBadge(order)}</td>
     <td class="order-person"><div class="order-person-name"><strong>${esc(order.buyer_name || 'Клиент не указан')}</strong>
       ${order.buyer_link ? `<a href="${esc(linkHref(order.buyer_link))}" class="order-contact-link" target="_blank" rel="noopener" aria-label="Переписка с клиентом" title="Переписка с клиентом">${lineIcon(ICON.external)}</a>` : ''}
       </div>${ownerName && ownerName !== '—' ? `<small>${esc(ownerName)}</small>` : ''}</td>
