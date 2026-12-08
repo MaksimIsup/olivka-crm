@@ -1582,8 +1582,8 @@ async function orders() {
         </div>
         <span id="ordersMatchCount" class="orders-match-count" aria-live="polite"></span>
       </div>
-      <div id="ordersResults" class="tbl-wrap"><table class="orders-table${me.role === 'owner' ? ' orders-table-owner' : ''}">
-        <thead><tr><th scope="col">Номер</th><th scope="col">Клиент</th><th scope="col">Товар</th><th scope="col">Срок</th><th scope="col">Сумма</th><th scope="col">Статус</th>${me.role === 'owner' ? '<th scope="col" aria-label="Действия"></th>' : ''}</tr></thead>
+      <div id="ordersResults" class="tbl-wrap"><table class="orders-table orders-table-owner">
+        <thead><tr><th scope="col">Номер</th><th scope="col">Клиент</th><th scope="col">Товар</th><th scope="col">Срок</th><th scope="col">Сумма</th><th scope="col">Статус</th><th scope="col" aria-label="Действия"></th></tr></thead>
         <tbody id="ordersBody"></tbody>
       </table></div>
       <div id="ordersEmpty" class="orders-empty" hidden></div>
@@ -1600,6 +1600,8 @@ async function orders() {
   $('ordersBody').addEventListener('click', event => {
     const row = event.target.closest('[data-order-row]');
     if (!row || event.target.closest('select, a, .olive-select')) return;
+    const layoutButton = event.target.closest('[data-order-layouts]');
+    if (layoutButton) { openOrderLayouts(row.dataset.orderRow, layoutButton); return; }
     if (event.target.closest('[data-delete-order]')) {
       deleteOrder(row.dataset.orderRow);
       return;
@@ -1639,7 +1641,7 @@ function orderRow(order, highlightId) {
         ${ALL_STAGES.map(([key, label]) => `<option value="${key}"${order.stage === key ? ' selected' : ''}>${label}</option>`).join('')}
       </select>
     </div></td>
-    ${me.role === 'owner' ? `<td class="order-delete"><button type="button" class="order-icon-button order-delete-button" data-delete-order aria-label="Удалить заказ ${orderNo(order)}" title="Удалить заказ">${lineIcon(ICON.erase)}</button></td>` : ''}
+    <td class="order-delete"><div class="order-file-actions"><button type="button" class="order-icon-button order-layout-button" data-order-layouts aria-label="Макеты заказа ${orderNo(order)}" title="Загрузить или скачать макеты">${lineIcon(ICON.docs)}</button>${me.role === 'owner' ? `<button type="button" class="order-icon-button order-delete-button" data-delete-order aria-label="Удалить заказ ${orderNo(order)}" title="Удалить заказ">${lineIcon(ICON.erase)}</button>` : ''}</div></td>
   </tr>`;
 }
 function paintOrders(highlightId) {
@@ -1667,6 +1669,99 @@ function paintOrders(highlightId) {
   body.innerHTML = rows.map(o => orderRow(o, highlightId)).join('');
   syncOliveSelects();
   if (activeStage) [...body.querySelectorAll('[data-stage-order]')].find(el => el.dataset.stageOrder === activeStage)?.focus({ preventScroll: true });
+}
+
+
+const LAYOUT_BUCKET = 'order-layouts';
+const LAYOUT_LIMIT = 25 * 1024 * 1024;
+// Reversible ASCII key; original name restored for downloads.
+function layoutEncodeName(name) {
+  return encodeURIComponent(name).replace(/_/g,'%5F').replace(/[!'()*]/g,c=>'%'+c.charCodeAt(0).toString(16)).replace(/%/g,'_');
+}
+function layoutDecodeName(key) {
+  try {
+    return decodeURIComponent(key.slice(key.indexOf('_')+1).replace(/_/g,'%')).replace(/[\\/\x00-\x1f]/g,'_') || 'Макет';
+  } catch {return key;}
+}
+function layoutPath(id, name) {return encodeURIComponent(id)+'/'+encodeURIComponent(name);}
+async function layoutRequest(path, opts = {}, retried = false) {
+  if (!session || !me) throw new Error('Войдите в CRM');
+  const r = await fetch(SB+'/storage/v1'+path,{...opts,headers:{apikey:KEY,Authorization:'Bearer '+session.access_token,...(opts.headers||{})}});
+  if (r.status===401 && !retried && await refresh()) return layoutRequest(path,opts,true);
+  if (!r.ok) {
+    let details={};try{details=await r.json();}catch{}
+    throw new Error(details.message||details.error||('HTTP '+r.status));
+  }
+  return r;
+}
+async function listOrderLayouts(id) {
+  const files=[];
+  for(let offset=0;;offset+=100){
+    const r=await layoutRequest('/object/list/'+LAYOUT_BUCKET,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prefix:id,limit:100,offset,sortBy:{column:'created_at',order:'desc'}})});
+    const page=await r.json();
+    if(!Array.isArray(page))throw new Error('Не удалось получить список макетов');
+    files.push(...page.filter(x=>x.id&&x.name));
+    if(page.length<100)return files;
+  }
+}
+async function openOrderLayouts(id,opener) {
+  const order=orderCache.find(o=>o.id===id);
+  if(!order){toast('Заказ не найден',true);return;}
+  const modal=openModal(`<div class="order-layout-dialog"><div class="order-layout-heading"><h3>Макеты · ${esc(orderNo(order))}</h3><button type="button" class="order-icon-button" id="layoutClose" aria-label="Закрыть">${lineIcon(ICON.close)}</button></div><p class="muted">${esc(order.buyer_name||'')} · Файлы для оформления доставки</p><label class="order-layout-picker">Загрузить макет<input id="layoutFiles" type="file" multiple></label><p class="muted">До 25 МБ на файл. Оригиналы без сжатия.</p><button type="button" id="layoutUpload">${lineIcon(ICON.upload)} Загрузить выбранные файлы</button><p id="layoutMessage" role="status" aria-live="polite"></p><div id="layoutList" class="order-layout-list">Загрузка списка…</div></div>`,{opener});
+  if(!modal)return;
+  let busy=false,files=[];
+  const active=()=>$('modalBg')===modal;
+  const message=(value,bad=false)=>{if(active()){$('layoutMessage').textContent=value;$('layoutMessage').style.color=bad?'var(--bad)':'';}};
+  const setBusy=value=>{busy=value;if(active())modal.querySelectorAll('button,input').forEach(el=>el.disabled=value);};
+  modal.beforeClose=()=>!busy;
+  modal.afterClose=()=>{if(opener?.isConnected)opener.focus({preventScroll:true});};
+  $('layoutClose').onclick=()=>closeModal();
+  async function reload(){
+    files=await listOrderLayouts(id);
+    if(!active())return;
+    $('layoutList').innerHTML=files.length?files.map((f,i)=>`<div class="order-layout-file"><div><strong>${esc(layoutDecodeName(f.name))}</strong><small>${f.metadata?.size!=null?esc((Number(f.metadata.size)/1024/1024).toFixed(2)+' МБ'):''}</small></div><button type="button" class="order-icon-button" data-layout-download="${i}" title="Скачать оригинал" aria-label="Скачать макет">${lineIcon(ICON.download)}</button>${me.role==='owner'?`<button type="button" class="order-icon-button order-delete-button" data-layout-delete="${i}" title="Удалить макет" aria-label="Удалить макет">${lineIcon(ICON.erase)}</button>`:''}</div>`).join(''):'<p class="muted">Макеты ещё не загружены</p>';
+  }
+  $('layoutUpload').onclick=async()=>{
+    const selected=[...$('layoutFiles').files];
+    if(busy||!selected.length){message('Выберите файлы',true);return;}
+    if(selected.some(f=>!f.size||f.size>LAYOUT_LIMIT||layoutEncodeName(f.name).length>850)){message('Файл пустой, больше 25 МБ или слишком длинное имя',true);return;}
+    setBusy(true);let uploaded=0;
+    try{
+      for(const f of selected){
+        message('Загрузка '+(uploaded+1)+' из '+selected.length+'…');
+        const key=crypto.randomUUID()+'_'+layoutEncodeName(f.name);
+        await layoutRequest('/object/'+LAYOUT_BUCKET+'/'+layoutPath(id,key),{method:'POST',headers:{'Content-Type':f.type||'application/octet-stream','x-upsert':'false'},body:f});
+        uploaded++;
+      }
+      $('layoutFiles').value='';
+      await reload();message('Загружено: '+uploaded);
+    }catch(e){
+      message('Загружено: '+uploaded+'. '+e.message,true);
+      if(uploaded){$('layoutFiles').value='';try{await reload();}catch{}}
+    }finally{setBusy(false);}
+  };
+  $('layoutList').onclick=async event=>{
+    const download=event.target.closest('[data-layout-download]'),remove=event.target.closest('[data-layout-delete]');
+    if(busy||(!download&&!remove))return;
+    const f=files[Number(download?download.dataset.layoutDownload:remove.dataset.layoutDelete)];
+    if(!f)return;
+    if(remove&&(me.role!=='owner'||!confirm('Удалить макет «'+layoutDecodeName(f.name)+'»?')))return;
+    setBusy(true);
+    try{
+      if(download){
+        message('Скачивание…');
+        const r=await layoutRequest('/object/authenticated/'+LAYOUT_BUCKET+'/'+layoutPath(id,f.name));
+        const blob=await r.blob(),url=URL.createObjectURL(blob);
+        const a=document.createElement('a');a.href=url;a.download=layoutDecodeName(f.name);document.body.appendChild(a);a.click();a.remove();
+        setTimeout(()=>URL.revokeObjectURL(url),60000);message('Файл скачивается');
+      }else{
+        await layoutRequest('/object/'+LAYOUT_BUCKET+'/'+layoutPath(id,f.name),{method:'DELETE'});
+        await reload();message('Макет удалён');
+      }
+    }catch(e){message(e.message,true);}finally{setBusy(false);}
+  };
+  setBusy(true);
+  try{await reload();}catch(e){if(active())$('layoutList').textContent='Хранилище недоступно. Проверьте настройку Supabase.';message(e.message,true);}finally{setBusy(false);}
 }
 
 async function removeRow(table, id) {
