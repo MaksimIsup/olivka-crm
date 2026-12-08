@@ -416,3 +416,22 @@
 @media (max-width: 1023px) {
   body.menu-open { overflow: hidden; }
 }
+
+/* Private order attachments, alongside existing delete action. */
+.order-file-actions {display:flex;align-items:center;justify-content:flex-end;gap:4px;}
+.order-file-actions .order-icon-button {flex:0 0 38px;}
+.order-file-actions .order-delete-button {margin-left:0;}
+.orders-table .order-delete {width:86px;min-width:86px;}
+.order-layout-dialog {display:grid;gap:12px;min-width:0;}
+.order-layout-heading {display:flex;align-items:center;justify-content:space-between;gap:8px;}
+.order-layout-heading h3,.order-layout-dialog p {margin:0;}
+.order-layout-picker {display:grid;gap:8px;min-width:0;}
+.order-layout-picker input {max-width:100%;}
+.order-layout-list {display:grid;gap:8px;max-height:42vh;overflow:auto;}
+.order-layout-file {display:flex;align-items:center;gap:6px;border:1px solid var(--line,#ddd);border-radius:10px;padding:8px;}
+.order-layout-file>div {flex:1;min-width:0;overflow-wrap:anywhere;}
+.order-layout-file small {display:block;color:var(--muted);}
+.order-layout-file button {flex-shrink:0;}
+#layoutUpload {display:flex;align-items:center;justify-content:center;gap:8px;}
+#layoutUpload svg {width:20px;height:20px;}
+@media(max-width:767px){.orders-table .order-delete{width:auto;min-width:0}.order-file-actions .order-icon-button{min-height:44px;width:44px;flex-basis:44px}}
