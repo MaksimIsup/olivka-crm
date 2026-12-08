@@ -1726,25 +1726,47 @@ async function layoutImagePng(id,file) {
     return await new Promise((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(new Error('Не удалось подготовить PNG')),'image/png'));
   } finally {URL.revokeObjectURL(src);}
 }
-function copyOrderLayoutImage(id,file) {
+function copyOrderLayoutImage(png) {
   if(!window.isSecureContext || !navigator.clipboard?.write || typeof ClipboardItem==='undefined')
-    throw new Error('Браузер не поддерживает копирование изображений. Используйте скачивание.');
-  // Start clipboard.write during the original click, including Safari.
-  const png=Promise.resolve().then(()=>layoutImagePng(id,file));
+    throw new Error('Браузер не поддерживает автоматическое копирование изображений');
   return navigator.clipboard.write([new ClipboardItem({'image/png':png})]);
 }
 async function openOrderLayouts(id,opener) {
   const order=orderCache.find(o=>o.id===id);
   if(!order){toast('Заказ не найден',true);return;}
-  const modal=openModal(`<div class="order-layout-dialog"><div class="order-layout-heading"><h3>Макеты · ${esc(orderNo(order))}</h3><button type="button" class="order-icon-button" id="layoutClose" aria-label="Закрыть">${lineIcon(ICON.close)}</button></div><p class="muted">${esc(order.buyer_name||'')} · Файлы для оформления доставки</p><label class="order-layout-picker">Загрузить макет<input id="layoutFiles" type="file" multiple></label><p class="muted">До 25 МБ на файл. Оригиналы без сжатия.</p><button type="button" id="layoutUpload">${lineIcon(ICON.upload)} Загрузить выбранные файлы</button><p id="layoutMessage" role="status" aria-live="polite"></p><div id="layoutList" class="order-layout-list">Загрузка списка…</div></div>`,{opener});
+  const modal=openModal(`<div class="order-layout-dialog"><div class="order-layout-heading"><h3>Макеты · ${esc(orderNo(order))}</h3><button type="button" class="order-icon-button" id="layoutClose" aria-label="Закрыть">${lineIcon(ICON.close)}</button></div><p class="muted">${esc(order.buyer_name||'')} · Файлы для оформления доставки</p><label class="order-layout-picker">Загрузить макет<input id="layoutFiles" type="file" multiple></label><p class="muted">До 25 МБ на файл. Оригиналы без сжатия.</p><button type="button" id="layoutUpload">${lineIcon(ICON.upload)} Загрузить выбранные файлы</button><p id="layoutMessage" role="status" aria-live="polite"></p><div id="layoutList" class="order-layout-list">Загрузка списка…</div><div id="layoutCopyPreview" hidden style="display:none;border:1px solid var(--line,#ddd);border-radius:10px;padding:12px;gap:8px;"><img id="layoutCopyImage" alt="Макет для копирования" style="display:block;max-width:100%;max-height:210px;object-fit:contain;margin:auto;user-select:auto;-webkit-user-select:auto"><p class="muted">Если вставка не работает: правой кнопкой по картинке → «Копировать изображение».</p><button type="button" class="ghost" id="layoutCopyRetry">Скопировать ещё раз</button></div></div>`,{opener});
   if(!modal)return;
-  let busy=false,files=[];
+  let busy=false,files=[],copyBlob=null,copyUrl=null;
   const active=()=>$('modalBg')===modal;
   const message=(value,bad=false)=>{if(active()){$('layoutMessage').textContent=value;$('layoutMessage').style.color=bad?'var(--bad)':'';}};
   const setBusy=value=>{busy=value;if(active())modal.querySelectorAll('button,input').forEach(el=>el.disabled=value);};
   modal.beforeClose=()=>!busy;
-  modal.afterClose=()=>{if(opener?.isConnected)opener.focus({preventScroll:true});};
+  modal.afterClose=()=>{if(copyUrl)URL.revokeObjectURL(copyUrl);copyBlob=null;if(opener?.isConnected)opener.focus({preventScroll:true});};
   $('layoutClose').onclick=()=>closeModal();
+  function clearCopyPreview(){
+    if(copyUrl)URL.revokeObjectURL(copyUrl);
+    copyBlob=null;copyUrl=null;
+    if(active()){
+      $('layoutCopyImage').removeAttribute('src');
+      $('layoutCopyPreview').hidden=true;$('layoutCopyPreview').style.display='none';
+    }
+  }
+  function showCopyPreview(png){
+    if(!active())return;
+    clearCopyPreview();
+    copyBlob=png;copyUrl=URL.createObjectURL(png);
+    $('layoutCopyImage').src=copyUrl;
+    $('layoutCopyPreview').hidden=false;$('layoutCopyPreview').style.display='grid';
+  }
+  $('layoutCopyRetry').onclick=async()=>{
+    if(busy||!copyBlob)return;
+    try{
+      // Direct click with a ready Blob, no network delay before clipboard.write.
+      const writing=copyOrderLayoutImage(copyBlob);
+      setBusy(true);await writing;message('Изображение скопировано. Вставьте через Cmd+V или Ctrl+V.');
+    }catch(e){message('Браузер не разрешил копирование: '+(e.message||e.name||'').trim()+'. Используйте правую кнопку на изображении.',true);}
+    finally{setBusy(false);}
+  };
   async function reload(){
     files=await listOrderLayouts(id);
     if(!active())return;
@@ -1778,9 +1800,17 @@ async function openOrderLayouts(id,opener) {
     setBusy(true);
     try{
       if(copy){
-        message('Копирование…');
-        await copyOrderLayoutImage(id,f);
-        message('Изображение скопировано. Вставьте через Cmd+V или Ctrl+V.');
+        clearCopyPreview();
+        message('Подготовка изображения…');
+        // Launch download and write in the original click. If the browser
+        // rejects Promise-based ClipboardItem, keep a real Blob for retry.
+        const png=Promise.resolve().then(()=>layoutImagePng(id,f));
+        let clipboardError=null;
+        try{await copyOrderLayoutImage(png);}catch(e){clipboardError=e;}
+        const ready=await png;
+        showCopyPreview(ready);
+        if(clipboardError)message('Автокопирование недоступно: '+(clipboardError.message||clipboardError.name||'').trim()+'. Нажмите «Скопировать ещё раз» или используйте правую кнопку на изображении.',true);
+        else message('Изображение скопировано. Вставьте через Cmd+V или Ctrl+V.');
       }else if(download){
         message('Скачивание…');
         const r=await layoutRequest('/object/authenticated/'+LAYOUT_BUCKET+'/'+layoutPath(id,f.name));
@@ -1788,6 +1818,7 @@ async function openOrderLayouts(id,opener) {
         const a=document.createElement('a');a.href=url;a.download=layoutDecodeName(f.name);document.body.appendChild(a);a.click();a.remove();
         setTimeout(()=>URL.revokeObjectURL(url),60000);message('Файл скачивается');
       }else{
+        clearCopyPreview();
         await layoutRequest('/object/'+LAYOUT_BUCKET+'/'+layoutPath(id,f.name),{method:'DELETE'});
         await reload();message('Макет удалён');
       }
