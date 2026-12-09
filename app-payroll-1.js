@@ -5,7 +5,9 @@ const SESSION_KEY = 'olivkaCrm2Session';
 const STAGES = [
   ['new', 'Новый заказ', '#577d9c'],
   ['layout', 'Подготовка макета', '#a3752e'],
-  ['print', 'Печать', '#795ba6'],
+  ['approval', 'Согласование макета', '#557d9c'],
+  ['revisions', 'Правки', '#bb7548'],
+  ['print', 'Разложен', '#795ba6'],
   ['fill', 'Заливка', '#a95478'],
   ['ship', 'Отправка', '#4e8156']
 ];
@@ -614,8 +616,8 @@ async function home() {
 
 // ---------- воронка ----------
 const BOARD_COMPACT = '(max-width: 1180px)';
-const boardStageOrder = new Map(STAGES.map(([key], index) => [key, index]));
-const boardStageShort = { new: 'Новые', layout: 'Макет', print: 'Печать', fill: 'Заливка', ship: 'Отправка' };
+const boardStageOrder = new Map(ALL_STAGES.map(([key], index) => [key, index]));
+const boardStageShort = { new: 'Новые', layout: 'Макет', approval: 'Согласование', revisions: 'Правки', print: 'Разложен', fill: 'Заливка', ship: 'Отправка', cancelled: 'Отменён' };
 const pendingStageUpdates = new Set();
 let boardStage = null;
 let draggedBoardOrder = null;
@@ -715,7 +717,7 @@ function boardCardHtml(order) {
 }
 
 function boardHtml(orders) {
-  const stages = STAGES.map(([key, label, color]) => ({
+  const stages = ALL_STAGES.map(([key, label, color]) => ({
     key, label, color, orders: orders.filter(order => order.stage === key)
   }));
   const filtered = funnelMine || Boolean(funnelQ.trim());
@@ -857,7 +859,10 @@ function paintBoard({ animate = false, selectMatchingStage = false } = {}) {
     const active = document.activeElement;
     const focusedOrder = board.contains(active) && active.closest('[data-board-order]');
     const before = animate && !matchMedia('(prefers-reduced-motion: reduce)').matches ? boardCardPositions(board) : null;
+    const horizontalScroll = board.querySelector('.board-columns')?.scrollLeft || 0;
     board.innerHTML = boardHtml(orders);
+    const columns = board.querySelector('.board-columns');
+    if (columns) columns.scrollLeft = horizontalScroll;
     syncOliveSelects();
     if (focusedOrder) {
       const card = $('board-order-' + focusedOrder.dataset.boardOrder);
