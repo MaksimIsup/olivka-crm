@@ -48,13 +48,14 @@ const ICON = {
   refresh: 'M18.2 9a6.7 6.7 0 0 0-11.45-2L5 9m0 0V5m0 4h4m-3.2 6a6.7 6.7 0 0 0 11.45 2L19 15m0 0v4m0-4h-4'
 };
 const GROUPS = [
-  ['Продажи', [['funnel', 'Воронка', 'both'], ['calc', 'Новый заказ', 'both'], ['orders', 'Заказы', 'both'], ['clients', 'Контакты', 'both'], ['tasks', 'Задачи', 'both'], ['docs', 'Документы', 'both']]],
+  ['Продажи', [['inquiries', 'Заявки', 'both'], ['funnel', 'Воронка', 'both'], ['calc', 'Новый заказ', 'both'], ['orders', 'Заказы', 'both'], ['clients', 'Контакты', 'both'], ['tasks', 'Задачи', 'both'], ['docs', 'Документы', 'both']]],
   ['Сотрудники', [['payroll', 'Заработок', 'both']]],
   ['Управление', [['home', 'Главная', 'owner'], ['finance', 'Финансы', 'owner'], ['products', 'Товары и затраты', 'owner'], ['reports', 'Отчёты', 'owner']]],
   ['Система', [['io', 'Импорт и экспорт', 'owner'], ['settings', 'Роли и доступ', 'owner']]]
 ];
 const ALL_SECTIONS = GROUPS.flatMap(g => g[1]);
 ICON.payroll = ICON.finance;
+ICON.inquiries = 'M4.5 6.25h15v11.5h-15z M5 7l7 5 7-5';
 const sectionLabel = (key,label) => key === 'payroll' ? (me?.role === 'owner' ? 'Зарплата менеджеров' : 'Мой заработок') : label;
 
 let taskCache = [];
@@ -64,7 +65,7 @@ let funnelMine = false, funnelQ = '', clientQ = '', orderQ = '', orderStage = ''
 let orderScope = 'all', createdOrder = null;
 let session = JSON.parse(localStorage.getItem(SESSION_KEY) || 'null');
 let me = null;
-let route = 'home';
+let route = 'home', routeInquiryId=null;
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -110,7 +111,7 @@ document.addEventListener('keydown', e => {
   e.preventDefault();
   closeModal();
 });
-document.addEventListener('visibilitychange', () => { if (!document.hidden && me) {loadNotes();if(me.role==='manager' && route==='payroll')rerender();} });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && me) {loadNotes();refreshInquiries();if(me.role==='manager' && route==='payroll')rerender();} });
 
 function copyField(id) {
   const el = document.getElementById(id);
@@ -207,9 +208,10 @@ async function refresh() {
 }
 
 async function api(path, opts = {}, retried = false) {
-  const headers = { apikey: KEY, 'Content-Type': 'application/json', ...(opts.headers || {}) };
+  const {returnCount,...request} = opts;
+  const headers = { apikey: KEY, 'Content-Type': 'application/json', ...(request.headers || {}) };
   headers.Authorization = 'Bearer ' + (session ? session.access_token : KEY);
-  const r = await fetch(SB + path, { ...opts, headers });
+  const r = await fetch(SB + path, { ...request, headers });
   if (r.status === 401 && session && !retried) {
     if (await refresh()) return api(path, opts, true);
     saveSession(null); location.reload(); throw new Error('Сессия истекла');
@@ -217,6 +219,10 @@ async function api(path, opts = {}, retried = false) {
   const text = await r.text();
   let data = null; try { data = text ? JSON.parse(text) : null; } catch (e) {}
   if (!r.ok) throw new Error((data && (data.msg || data.message || data.error_description || data.error)) || ('HTTP ' + r.status));
+  if(returnCount){
+    const count=r.headers.get('content-range')?.match(/\/(\d+)$/)?.[1];
+    return count===undefined?null:Number(count);
+  }
   return data;
 }
 const q = (table, query = '') => api('/rest/v1/' + table + (query ? '?' + query : ''));
@@ -262,9 +268,9 @@ async function start() {
   $('avatar').textContent = initials(me.full_name);
   buildNav();
   await loadTeam();
-  await loadNotes();
+  await Promise.all([loadNotes(),loadInquiryCount()]);
   clearInterval(pollTimer);
-  pollTimer = setInterval(() => { if (me) {loadNotes();if(me.role==='manager' && route==='payroll' && !document.hidden && !openSelectView)payroll().catch(()=>{});} }, 45000);
+  pollTimer = setInterval(() => { if (me) {loadNotes();if(!document.hidden)refreshInquiries();if(me.role==='manager' && route==='payroll' && !document.hidden && !openSelectView)payroll().catch(()=>{});} }, 45000);
   go(location.hash.slice(1) || (me.role === 'owner' ? 'home' : 'funnel'));
 }
 
@@ -281,12 +287,17 @@ function buildNav() {
       `<a href="#${k}" data-r="${k}">${lineIcon(ICON[k])}<span>${sectionLabel(k,l)}</span></a>`).join('');
   }).join('');
   $('mobileNav').innerHTML = [
+    ['inquiries', 'Заявки', ICON.inquiries],
     ['orders', 'Заказы', ICON.orders],
     ['calc', 'Новый', ICON.plus],
     ['tasks', 'Задачи', ICON.tasks]
   ].map(([key, label, icon]) => `<a href="#${key}" data-r="${key}">${lineIcon(icon)}<span>${label}</span></a>`).join('') +
     `<button id="mobileMore" type="button" aria-controls="appSidebar" aria-expanded="false" onclick="toggleMenu()">${lineIcon(ICON.more)}<span>Ещё</span></button>`;
+  document.querySelectorAll('nav a[data-r=inquiries]').forEach(a=>{
+    const badge=document.createElement('span');badge.className='inquiry-badge';badge.dataset.inquiryBadge='';badge.hidden=true;a.append(badge);
+  });
   syncMenu(false);
+  paintInquiryCounts();
 }
 function syncMenu(open) {
   document.body.classList.toggle('menu-open', open);
@@ -316,11 +327,12 @@ document.addEventListener('keydown', event => {
   if (event.key === 'Escape' && document.body.classList.contains('menu-open')) closeMenu();
 });
 window.addEventListener('hashchange', () => go(location.hash.slice(1)));
-function go(r) {
+function go(raw) {
   if (!me) return;
+  let [r, search='']=raw.split('?');
   selectClose();calendarClose();
   if (closeModal() === false) {
-    history.replaceState(null, '', '#' + route);
+    history.replaceState(null, '', '#' + route+(routeInquiryId?'?inquiry='+routeInquiryId:''));
     return;
   }
   closeMenu(false);
@@ -329,6 +341,8 @@ function go(r) {
   const pageChanged = route !== r;
   if(pageChanged && r==='products') expandedProducts.clear();
   route = r;
+  const fromInquiry=r==='calc'?new URLSearchParams(search).get('inquiry'):null;
+  routeInquiryId=/^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i.test(fromInquiry||'')?fromInquiry:null;
   const cur = ALL_SECTIONS.find(x => x[0] === r);
   $('crumb').textContent = cur ? sectionLabel(cur[0],cur[1]) : '';
   document.querySelectorAll('#nav a, #mobileNav a').forEach(a => {
@@ -337,7 +351,7 @@ function go(r) {
     if (active) a.setAttribute('aria-current', 'page');
     else a.removeAttribute('aria-current');
   });
-  const fn = { home, funnel, calc, orders, clients, tasks, docs, products, finance, reports, io, settings, payroll }[r];
+  const fn = { home, funnel, inquiries, calc, orders, clients, tasks, docs, products, finance, reports, io, settings, payroll }[r];
   const main = $('main');
   main.classList.remove('ui-enter');
   main.dataset.route = r;
@@ -352,7 +366,7 @@ function go(r) {
     if (route === r) main.innerHTML = `<div class="card"><p class="err" role="alert">${esc(err.message)}</p><button class="ghost" onclick="rerender()">${lineIcon(ICON.refresh)}<span>Повторить</span></button></div>`;
   });
 }
-function rerender() { go(route); }
+function rerender() { go(route+(routeInquiryId?'?inquiry='+routeInquiryId:'')); }
 // на телефоне таблицы с 3+ колонками показываем карточками (см. CSS m-cards)
 function markCards() {
   document.querySelectorAll('#main table').forEach(t => {
@@ -401,13 +415,126 @@ function toggleNotes() {
 }
 async function readNote(id) {
   const n = notes.find(x => x.id === id);
-  if (!n || n.read) return;
-  n.read = true; paintBell(); paintNotes();
-  try { await upd('notifications', id, { read: true }); } catch (e) {}
+  if (!n) return;
+  if(!n.read){
+    n.read = true; paintBell(); paintNotes();
+    try { await upd('notifications', id, { read: true }); } catch (e) {}
+  }
+  if(n.title==='Новая заявка с сайта'){
+    notesOpen=false;$('notesPanel').hidden=true;
+    if(route==='inquiries')refreshInquiries();else location.hash='inquiries';
+  }
 }
 async function readAll() {
   notes.forEach(n => n.read = true); paintBell(); paintNotes();
   try { await api('/rest/v1/notifications?read=eq.false', { method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ read: true }) }); } catch (e) {}
+}
+
+// ---------- заявки с сайта ----------
+const inquiryStatuses={new:'Новая',working:'В работе',closed:'Закрыта',converted:'Заказ создан'};
+const inquirySections={home:'Главная',business:'Для бизнеса',pets:'Подарки по фото'};
+let newInquiryCount=null, inquiryCountSeq=0, inquiryFilter='all', inquiryPage=0, inquiryListKey=null;
+const inquiryBatch=30;
+const inquiryPlural=n=>n%100>=11&&n%100<=14?'новых':n%10===1?'новая':n%10>=2&&n%10<=4?'новые':'новых';
+
+function paintInquiryCounts(){
+  document.querySelectorAll('[data-inquiry-badge]').forEach(b=>{
+    b.hidden=!(newInquiryCount>0);
+    b.textContent=newInquiryCount>99?'99+':String(newInquiryCount??'');
+    b.setAttribute('aria-label',(newInquiryCount??0)+' '+inquiryPlural(newInquiryCount??0));
+  });
+  const summary=$('iNewSummary');
+  if(summary)summary.textContent=newInquiryCount===null?'Открыть заявки':newInquiryCount===0?'Нет новых':newInquiryCount+' '+inquiryPlural(newInquiryCount);
+}
+async function loadInquiryCount(){
+  if(!me)return;
+  const seq=++inquiryCountSeq;
+  try{
+    const count=await api('/rest/v1/website_inquiries?select=id&status=eq.new&limit=1',{returnCount:true,headers:{Prefer:'count=exact'}});
+    if(me&&seq===inquiryCountSeq&&Number.isSafeInteger(count)&&count>=0){newInquiryCount=count;paintInquiryCounts()}
+  }catch{/* Keep the last verified count on intermittent network errors. */}
+}
+async function refreshInquiries(){
+  await loadInquiryCount();
+  if(route==='inquiries'&&!document.hidden&&!$('modalBg')&&$('inquiryList'))loadInquiryList().catch(()=>{});
+}
+function inquiryContactLink(raw){
+  try{
+    const clean=String(raw).trim();
+    if(!/^https?:\/\//i.test(clean)&&! /^(?:(?:www\.)?vk\.(?:com|ru)|t\.me|vk\.me)\//i.test(clean))return '';
+    const url=new URL(/^https?:\/\//i.test(clean)?clean:'https://'+clean);
+    return ['https:','http:'].includes(url.protocol)&&!url.username&&!url.password?url.href:'';
+  }catch{return ''}
+}
+async function inquiries(){
+  if(route!=='inquiries')return;
+  inquiryListKey=null;
+  $('main').innerHTML=`<div class="ph"><div><h2>Заявки с сайта</h2><p>Входящие из калькулятора и формы связи</p></div><button type="button" class="ghost" id="iRefresh">${lineIcon(ICON.refresh)}<span>Обновить</span></button></div>
+    <div class="inquiry-filters" role="group" aria-label="Статус заявки">${[['all','Все'],['new','Новые'],['working','В работе'],['converted','Оформленные'],['closed','Закрытые']].map(([k,v])=>`<button type="button" class="ghost" data-inquiry-filter="${k}" aria-pressed="${inquiryFilter===k}">${v}</button>`).join('')}</div>
+    <div id="inquiryList" class="inquiry-list"><p class="muted">Загрузка…</p></div><div id="inquiryPaging" class="inquiry-paging" hidden></div>`;
+  $('main').querySelectorAll('[data-inquiry-filter]').forEach(b=>b.addEventListener('click',()=>{
+    inquiryFilter=b.dataset.inquiryFilter;inquiryPage=0;inquiryListKey=null;
+    $('main').querySelectorAll('[data-inquiry-filter]').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));
+    showInquiryList();
+  }));
+  $('iRefresh').addEventListener('click',()=>{loadInquiryCount();showInquiryList()});
+  await loadInquiryList();
+}
+function showInquiryList(){
+  loadInquiryList().catch(()=>{
+    if(route==='inquiries'&&$('inquiryList')){
+      $('inquiryList').innerHTML='<p class="err" role="alert">Не удалось загрузить заявки. Нажмите «Обновить».</p>';
+      inquiryListKey=null;
+    }
+  });
+}
+async function loadInquiryList(){
+  const filter=inquiryFilter,page=inquiryPage,target=$('inquiryList');
+  if(!target)return;
+  const rows=await q('website_inquiries','select=id,created_at,channel,section,customer_name,customer_contact,message,product_id,product_name,quantity,estimate,status,orders(id,order_no)&order=created_at.desc,id.desc&limit='+(inquiryBatch+1)+'&offset='+(page*inquiryBatch)+(filter==='all'?'':'&status=eq.'+filter));
+  if(route!=='inquiries'||target!==$('inquiryList')||page!==inquiryPage||filter!==inquiryFilter)return;
+  if(page>0&&!rows.length){inquiryPage--;return loadInquiryList()}
+  const key=JSON.stringify([page,filter,rows]);
+  if(inquiryListKey===key)return;
+  inquiryListKey=key;
+  target.innerHTML=rows.slice(0,inquiryBatch).map(x=>{
+    const order=Array.isArray(x.orders)?x.orders[0]:x.orders;
+    return `<article class="card inquiry-card" data-inquiry-id="${esc(x.id)}">
+      <div class="inquiry-card-top"><div><h3>${esc(x.customer_name)}</h3><small>${fmtDT(x.created_at)} · ${esc(inquirySections[x.section]||'Сайт')} · ${x.channel==='calculator'?'Из калькулятора':'Форма связи'}</small></div><span class="inquiry-status ${x.status==='new'?'is-new':''}">${esc(inquiryStatuses[x.status]||'')}</span></div>
+      <p class="inquiry-contact"><b>Контакт:</b> ${esc(x.customer_contact)} <button type="button" class="ghost sm" data-inquiry-copy aria-label="Скопировать контакт">${lineIcon(ICON.copy)}</button></p>
+      ${x.product_name?`<p><b>${esc(x.product_name)} × ${esc(x.quantity)}</b>${x.estimate===null?'':` · по калькулятору ${money(x.estimate)}`}</p>`:''}
+      ${x.message?`<p class="inquiry-message">${esc(x.message)}</p>`:''}
+      <div class="inquiry-actions">
+      ${x.status==='converted'?(order?`<button type="button" class="ghost" data-inquiry-order>Открыть заказ № ${esc(order.order_no)}</button>`:'<small class="muted">Связанный заказ удалён</small>'):
+      x.status==='closed'?'<button type="button" class="ghost" data-inquiry-status="working">Вернуть в работу</button>':
+       `${x.status==='new'?'<button type="button" class="ghost" data-inquiry-status="working">Взять в работу</button>':''}<button type="button" data-create-inquiry-order>Создать заказ</button><button type="button" class="ghost" data-inquiry-status="closed">Закрыть</button>`}
+      </div></article>`;
+  }).join('')||'<div class="card"><p class="muted">Здесь пока нет заявок.</p></div>';
+  target.querySelectorAll('[data-inquiry-id]').forEach(card=>{
+    const row=rows.find(x=>x.id===card.dataset.inquiryId);
+    if(!row)return;
+    card.querySelector('[data-inquiry-copy]')?.addEventListener('click',async()=>{
+      try{await navigator.clipboard.writeText(row.customer_contact);toast('Контакт скопирован')}catch{toast('Не удалось скопировать контакт',true)}
+    });
+    card.querySelectorAll('[data-inquiry-status]').forEach(b=>b.addEventListener('click',async()=>{
+      card.querySelectorAll('button').forEach(x=>x.disabled=true);
+      try{
+        const ok=await api('/rest/v1/rpc/olivka_update_inquiry',{method:'POST',body:JSON.stringify({inquiry_id:row.id,next_status:b.dataset.inquiryStatus})});
+        if(!ok)toast('Статус уже изменился. Проверьте заявку.',true);
+        await Promise.all([loadInquiryCount(),loadInquiryList()]);
+      }catch{toast('Не удалось обновить заявку',true)}
+      finally{card.querySelectorAll('button').forEach(x=>x.disabled=false)}
+    }));
+    card.querySelector('[data-create-inquiry-order]')?.addEventListener('click',()=>{
+      location.hash='calc?inquiry='+row.id;
+    });
+    const order=Array.isArray(row.orders)?row.orders[0]:row.orders;
+    card.querySelector('[data-inquiry-order]')?.addEventListener('click',e=>openOrder(order.id,e.currentTarget));
+  });
+  const paging=$('inquiryPaging');
+  paging.hidden=page===0&&rows.length<=inquiryBatch;
+  paging.innerHTML=`<button type="button" class="ghost" data-page="-1" ${page===0?'disabled':''}>Назад</button><span>Страница ${page+1}</span><button type="button" class="ghost" data-page="1" ${rows.length<=inquiryBatch?'disabled':''}>Дальше</button>`;
+  paging.querySelectorAll('[data-page]').forEach(b=>b.addEventListener('click',()=>{inquiryPage+=Number(b.dataset.page);showInquiryList()}));
 }
 
 // ---------- расчёт заказа ----------
@@ -631,6 +758,7 @@ async function funnel() {
   orderCache = orders;
   contactCache = contacts;
   $('main').innerHTML = `<div class="ph"><div><h2>Воронка продаж</h2><p>Заказы по этапам производства</p></div>${newOrderLink}</div>
+    <a class="card inquiry-funnel-link" href="#inquiries"><div><strong>Заявки с сайта</strong><small>Калькулятор и форма связи</small></div><b id="iNewSummary"></b></a>
     <div class="board-tools">
       <label class="board-search" for="fSearch">
         ${lineIcon(ICON.search)}
@@ -643,6 +771,7 @@ async function funnel() {
     </div>
     <div id="board" class="production-board"></div>`;
 
+  paintInquiryCounts();loadInquiryCount();
   $('fSearch').addEventListener('input', event => {
     funnelQ = event.target.value;
     paintBoard({ selectMatchingStage: true });
@@ -1308,14 +1437,21 @@ function bindExtraItems(host,catalog,initial,onChange,prefix){
 }
 
 async function calc() {
+  const inquiryId=routeInquiryId;
   const isOwner = me.role === 'owner';
-  const [products, contacts, productDetails, costs, extraEnabled] = await Promise.all([
+  const [products, contacts, productDetails, costs, extraEnabled, inquiryRows] = await Promise.all([
     pricedCatalog(),
     q('contacts', 'select=id,name,link&order=name'),
     isOwner ? q('products', 'select=*') : [],
-    isOwner ? q('product_costs', 'select=*') : [],supportsOrderExtras()
+    isOwner ? q('product_costs', 'select=*') : [],supportsOrderExtras(),
+    inquiryId?q('website_inquiries','select=id,status,customer_name,customer_contact,message,product_id,product_name,quantity,estimate&id=eq.'+inquiryId):[]
   ]);
-  if (route !== 'calc') return;
+  if (route !== 'calc'||routeInquiryId!==inquiryId) return;
+  const inquiry=inquiryRows[0];
+  if(inquiryId&&(!inquiry||!['new','working'].includes(inquiry.status))){
+    $('main').innerHTML='<div class="card"><h2>Заявка недоступна для оформления</h2><p>Она уже оформлена, закрыта или не найдена.</p><a href="#inquiries">К заявкам</a></div>';
+    return;
+  }
   const availableAssignees = isOwner ? [{user_id:me.user_id,full_name:me.full_name,role:me.role},...teamCache.filter(t=>t.user_id!==me.user_id && ['owner','manager'].includes(t.role))] : [];
   const contactPicker = orderEditorPicker({
     id: 'cContact', name: 'contact', label: 'Контакт из базы', action: 'Найти контакт',
@@ -1395,6 +1531,23 @@ async function calc() {
 
   const form = $('newOrder');
   const fields = form.elements;
+  if(inquiry){
+    const heading=$('main').querySelector('.editor-heading');
+    heading.querySelector('h2').textContent='Заказ из заявки';
+    const back=heading.querySelector('.editor-back');
+    back.href='#inquiries';back.querySelector('span').textContent='К заявкам';
+    const help=document.createElement('p');
+    help.textContent='Проверьте контакт, тираж и срок перед сохранением.'+(inquiry.estimate==null?'':' Оценка на сайте: '+money(inquiry.estimate)+'.');
+    heading.querySelector('div').append(help);
+    fields.buyer.value=inquiry.customer_name;
+    fields.link.value=inquiryContactLink(inquiry.customer_contact);
+    const info=['Заявка с сайта','Контакт: '+inquiry.customer_contact];
+    if(inquiry.product_name)info.push(inquiry.product_name+' × '+inquiry.quantity+(inquiry.estimate==null?'':' · по калькулятору '+money(inquiry.estimate)));
+    if(inquiry.message)info.push(inquiry.message);
+    fields.note.value=info.join('\n');
+    if(inquiry.quantity)fields.qty.value=String(inquiry.quantity);
+    if(products.some(p=>String(p.id)===inquiry.product_id))fields.product.value=inquiry.product_id;
+  }
   const designQty = $('cDesignQty');
   const designFields = $('cDesignFields');
   const totals = $('cOrderTotal');
@@ -1526,8 +1679,10 @@ async function calc() {
         due_date: fields.due.value || null, buyer_name: fields.buyer.value.trim(),
         buyer_link: fields.link.value.trim(), contact_id: fields.contact.value || null,
         note: fields.note.value.trim(), stage: 'new', manager_id: isOwner ? fields.manager.value : me.user_id,
-        ...(extraEnabled?{extra_items:extra.payload,customer_source:fields.source.value}:{})
+        ...(extraEnabled?{extra_items:extra.payload,customer_source:fields.source.value}:{}),
+        ...(inquiry?{website_inquiry_id:inquiry.id}:{})
       });
+      if(inquiry)loadInquiryCount();
       if (form.isConnected) showCreatedOrder(created);
       else toast(created?.order_no == null ? 'Заказ создан' : 'Заказ № ' + created.order_no + ' создан');
     } catch (err) {
