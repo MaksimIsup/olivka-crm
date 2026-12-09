@@ -2074,12 +2074,21 @@ async function setProductActive(pid,active){
   try{const rows=await upd('products',pid,{active});if(rows?.[0]?.id!==pid)throw Error('Изменение не подтверждено');toast(active?'Товар возвращён':'Товар в архиве');rerender();}catch(e){toast(e.message,true);}
 }
 
-function productFields(id, p, tierEnabled=false) {
+function websiteCatalogField(id,p,available) {
+  if(!available)return '';
+  return `<label>Показывать на сайте<select id="websiteSection_${id}">
+    <option value=""${!p.website_section?' selected':''}>Не показывать</option>
+    <option value="business"${p.website_section==='business'?' selected':''}>Для бизнеса</option>
+    <option value="pets"${p.website_section==='pets'?' selected':''}>Подарки по фото</option>
+  </select><small class="muted">${p.active===false?'Товар в архиве и скрыт с сайта.':'После сохранения название, цена и тиражи обновятся на сайте.'}</small></label>`;
+}
+function productFields(id, p, tierEnabled=false, websiteEnabled=false) {
   return `<div class="product-groups">
     <section class="product-group"><h4>${lineIcon(ICON.products)}<span>Товар и цена</span></h4><div class="form product-grid">
       <label>Название<input id="pn_${id}" value="${esc(p.name)}"></label>
       <label>Цена продажи за шт., ₽<input id="ps_${id}" type="number" min="0.01" step="0.01" inputmode="decimal" value="${esc(p.sale_price ?? '')}"></label>
       ${tierEnabled?tierFields(id,p):''}
+      ${websiteCatalogField(id,p,websiteEnabled)}
     </div></section>
     <section class="product-group"><h4>${lineIcon(ICON.calc)}<span>Дизайн</span></h4><div class="form product-grid">
       <label>Оплата дизайна клиентом<select id="pgm_${id}">
@@ -2103,6 +2112,8 @@ function productFields(id, p, tierEnabled=false) {
 function readProductFields(id) {
   const designPrice = $('pg_' + id);
   const pricing=readTierFields(id);if(pricing===null)return null;
+  const website=$('websiteSection_'+id);
+  if(website?.value && !((pricing.sale_price ?? $('ps_'+id).valueAsNumber)>0)){toast('Для публикации на сайте укажите цену больше нуля.',true);return null;}
   return {
     name: $('pn_' + id).value.trim(),
     sale_price: Number.isNaN($('ps_' + id).valueAsNumber) ? null : $('ps_' + id).valueAsNumber,
@@ -2113,15 +2124,16 @@ function readProductFields(id) {
     ad_percent: num($('pa_' + id).value),
     manager_fee_type: $('pt_' + id).value,
     manager_fee_value: num($('pv_' + id).value),
-    ...pricing
+    ...pricing,
+    ...(website?{website_section:website.value||null}:{})
   };
 }
 let expandedProducts = new Set();
-function productCard(p, costs, tierEnabled=false) {
+function productCard(p, costs, tierEnabled=false, websiteEnabled=false) {
   const list = costs.filter(c => c.product_id === p.id);
   const one = calcOrder(p, 1, 0, costs).cost;
   return `<details class="card product-saved-card" data-product-id="${esc(p.id)}"${expandedProducts.has(p.id)?' open':''}><summary class="product-catalog-summary"><span class="product-catalog-name" id="productTitle_${p.id}">${esc(p.name || 'Без названия')}</span><span class="product-catalog-price">${Array.isArray(p.price_tiers)&&p.price_tiers.length?'от '+money(Math.min(...p.price_tiers.map(t=>num(t.price))))+' / шт.':p.sale_price==null?'Не задана':money(p.sale_price)+' / шт.'}</span><svg class="product-catalog-chevron" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary><div class="product-catalog-body"><div class="product-catalog-tools"><button type="button" class="ghost sm" onclick="renameProduct('${p.id}',this)">${lineIcon(ICON.edit)}<span>Переименовать</span></button></div><p class="muted product-cost-caption">Себестоимость при заказе из 1 шт.: <b>${money(one)}</b></p>
-    ${productFields(p.id,p,tierEnabled)}
+    ${productFields(p.id,p,tierEnabled,websiteEnabled)}
     <div class="row-end"><button class="ghost sm" onclick="setProductActive('${p.id}',${p.active===false})">${lineIcon(ICON.products)}<span>${p.active===false?'Вернуть в каталог':'В архив'}</span></button><button onclick="saveProduct('${p.id}')">${lineIcon(ICON.check)}<span>Сохранить</span></button></div>
     <h3 style="margin:20px 0 8px">Доп. статьи затрат</h3>
     <div class="tbl-wrap"><table>${list.map(c => `<tr><td>${esc(c.name)}</td><td><b>${money(c.amount)}</b></td><td class="muted">${c.per_unit ? 'за штуку' : 'за весь заказ'}</td><td style="text-align:right"><button type="button" class="danger x" aria-label="Удалить статью затрат" title="Удалить статью затрат" onclick="removeRow('product_costs','${c.id}')">${lineIcon(ICON.erase)}</button></td></tr>`).join('') || '<tr><td class="muted">Статей нет</td></tr>'}</table></div>
@@ -2138,6 +2150,7 @@ async function products() {
   if(route !== 'products') return;
   expandedProducts = new Set(prods.filter(p=>expandedProducts.has(p.id)).map(p=>p.id));
   const tierEnabled=await supportsOrderExtras();if(route!=='products')return;
+  const websiteEnabled=prods.length===0 || prods.some(p=>Object.hasOwn(p,'website_section'));
   const activeProds=prods.filter(p=>p.active!==false), archivedProds=prods.filter(p=>p.active===false);
   const fixedTotal = fixed.filter(f => f.active).reduce((s, f) => s + num(f.amount), 0);
   $('main').innerHTML = `<div class="ph"><div><h2>Товары и затраты</h2><p>Цены продажи, тарифы на дизайн и расходы по товарам</p></div></div>
@@ -2146,10 +2159,10 @@ async function products() {
       <div class="row"><label style="flex:2;min-width:160px">Название<input id="fxName" placeholder="например, интернет"></label>
         <label>Сумма, ₽${nf('fxAmt', '0')}</label><button onclick="addFixed()">${lineIcon(ICON.plus)}<span>Добавить</span></button></div></div>
     <div class="card"><div class="ch"><h3>Новый товар</h3></div>
-      ${productFields('new', { name: '', unit_cost: 0, delivery_cost: 0, ad_percent: 0, manager_fee_type: 'fixed', manager_fee_value: 0 },tierEnabled)}
+      ${productFields('new', { name: '', unit_cost: 0, delivery_cost: 0, ad_percent: 0, manager_fee_type: 'fixed', manager_fee_value: 0 },tierEnabled,websiteEnabled)}
       <div class="row-end"><span id="pMsg" class="muted"></span><button onclick="saveNewProduct()">${lineIcon(ICON.plus)}<span>Добавить товар</span></button></div></div>
-    <section class="product-catalog-list" aria-label="Сохранённые товары"><div class="product-catalog-heading"><h3>Сохранённые товары</h3><span class="muted">${activeProds.length}</span></div>${activeProds.map(p => productCard(p,costs,tierEnabled)).join('') || '<p class="muted">Товаров пока нет.</p>'}</section>
-    ${archivedProds.length?`<details class="card catalog-archive"><summary>Архив товаров (${archivedProds.length})</summary><div class="product-catalog-list">${archivedProds.map(p=>productCard(p,costs,tierEnabled)).join('')}</div></details>`:''}`;
+    <section class="product-catalog-list" aria-label="Сохранённые товары"><div class="product-catalog-heading"><h3>Сохранённые товары</h3><span class="muted">${activeProds.length}</span></div>${activeProds.map(p => productCard(p,costs,tierEnabled,websiteEnabled)).join('') || '<p class="muted">Товаров пока нет.</p>'}</section>
+    ${archivedProds.length?`<details class="card catalog-archive"><summary>Архив товаров (${archivedProds.length})</summary><div class="product-catalog-list">${archivedProds.map(p=>productCard(p,costs,tierEnabled,websiteEnabled)).join('')}</div></details>`:''}`;
   if(tierEnabled)for(const id of ['new',...prods.map(p=>p.id)])bindTierFields(id);
   $('main').querySelectorAll('.product-saved-card').forEach(card=>card.addEventListener('toggle',()=>{
     if(!card.isConnected)return;
