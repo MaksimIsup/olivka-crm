@@ -43,7 +43,10 @@
 
 .board-columns {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(8, minmax(172px, 1fr));
+  overflow-x: auto;
+  padding-bottom: 12px;
+  scrollbar-width: auto;
   align-items: start;
   gap: clamp(8px, 1vw, 14px);
 }
@@ -310,3 +313,5 @@
 @media (prefers-reduced-motion: reduce) {
   .board-column, .board-order-card { transition: none; }
 }
+
+@media (max-width: 1180px) { .board-columns { overflow-x: visible; padding-bottom: 0; } }
