@@ -291,8 +291,7 @@ function buildNav() {
     ['orders', 'Заказы', ICON.orders],
     ['calc', 'Новый', ICON.plus],
     ['tasks', 'Задачи', ICON.tasks]
-  ].map(([key, label, icon]) => `<a href="#${key}" data-r="${key}">${lineIcon(icon)}<span>${label}</span></a>`).join('') +
-    `<button id="mobileMore" type="button" aria-controls="appSidebar" aria-expanded="false" onclick="toggleMenu()">${lineIcon(ICON.more)}<span>Ещё</span></button>`;
+  ].map(([key, label, icon]) => `<a href="#${key}" data-r="${key}">${lineIcon(icon)}<span>${label}</span></a>`).join('');
   document.querySelectorAll('nav a[data-r=inquiries]').forEach(a=>{
     const badge=document.createElement('span');badge.className='inquiry-badge';badge.dataset.inquiryBadge='';badge.hidden=true;a.append(badge);
   });
@@ -304,17 +303,19 @@ function syncMenu(open) {
   $('appSidebar').inert = compactSidebar.matches && !open;
   $('appContent').inert = open;
   $('mobileNav').inert = open;
-  $('mobileMore')?.setAttribute('aria-expanded', String(open));
   $('menuBtn')?.setAttribute('aria-expanded', String(open));
 }
 function toggleMenu() {
+  if (!me || !compactSidebar.matches || $('modalBg')) return;
   if (document.body.classList.contains('menu-open')) {
     closeMenu();
     return;
   }
-  menuTrigger = document.activeElement;
+  menuTrigger = $('menuBtn');
+  selectClose(); calendarClose();
+  if(notesOpen){notesOpen=false;$('notesPanel').hidden=true}
   syncMenu(true);
-  $('closeSidebar').focus();
+  $('closeSidebar').focus({ preventScroll: true });
 }
 function closeMenu(restoreFocus = true) {
   const wasOpen = document.body.classList.contains('menu-open');
@@ -324,8 +325,44 @@ function closeMenu(restoreFocus = true) {
 }
 compactSidebar.addEventListener('change', () => closeMenu(false));
 document.addEventListener('keydown', event => {
-  if (event.key === 'Escape' && document.body.classList.contains('menu-open')) closeMenu();
+  if (!document.body.classList.contains('menu-open')) return;
+  if (event.key === 'Escape') { event.preventDefault(); closeMenu(); return; }
+  if(event.key!=='Tab')return;
+  const focusable=[...$('appSidebar').querySelectorAll('a[href],button:not([disabled])')].filter(node=>node.getClientRects().length);
+  if(!focusable.length)return;
+  const first=focusable[0],last=focusable.at(-1),active=document.activeElement;
+  if(event.shiftKey?(active===first||!focusable.includes(active)):(active===last||!focusable.includes(active))){
+    event.preventDefault();(event.shiftKey?last:first).focus();
+  }
 });
+$('nav').addEventListener('click',event=>{
+  const selected=event.target.closest('a[data-r]');
+  if(selected&&selected.hash===location.hash&&document.body.classList.contains('menu-open'))closeMenu();
+});
+
+// Supplement the always-visible mobile button without stealing scrolling or iOS Back.
+const touchMenu = window.matchMedia('(max-width: 767px) and (pointer: coarse)');
+let menuSwipe=null;
+document.addEventListener('touchstart',event=>{
+  menuSwipe=null;
+  if(!me||!touchMenu.matches||event.touches.length!==1||$('modalBg')||openSelectView||datePopup||
+     event.target.closest('input,textarea,select,[contenteditable],.board-columns,.tbl-wrap,.order-drawer,.bell-wrap'))return;
+  const t=event.touches[0], open=document.body.classList.contains('menu-open');
+  if(open ? !event.target.closest('#appSidebar') : t.clientX<18||t.clientX>52) return;
+  menuSwipe={id:t.identifier,x:t.clientX,y:t.clientY,open,at:performance.now()};
+},{passive:true});
+document.addEventListener('touchcancel',()=>{menuSwipe=null},{passive:true});
+document.addEventListener('touchend',event=>{
+  const start=menuSwipe;menuSwipe=null;
+  if(!start||event.touches.length||performance.now()-start.at>650||!touchMenu.matches||
+    start.open!==document.body.classList.contains('menu-open'))return;
+  const t=[...event.changedTouches].find(point=>point.identifier===start.id);
+  if(!t)return;
+  const dx=t.clientX-start.x, dy=Math.abs(t.clientY-start.y);
+  if(Math.abs(dx)<64||dy>42||Math.abs(dx)<dy*1.9)return;
+  if(start.open&&dx<0)closeMenu();
+  else if(!start.open&&dx>0)toggleMenu();
+},{passive:true});
 window.addEventListener('hashchange', () => go(location.hash.slice(1)));
 function go(raw) {
   if (!me) return;

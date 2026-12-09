@@ -255,9 +255,25 @@
 @media (max-width: 767px) {
   .phone-brand { display: grid; place-items: center; flex: none; width: 40px; height: 40px; }
   .phone-brand img { border-radius: 10px; }
-  .topbar .mbtn, .topbar .top-signout { display: none; }
+  .topbar .top-signout { display: none; }
   .sidebar-signout { display: block; min-height: 44px; margin: 10px 8px 0; }
-  .shell .topbar { gap: 10px; padding-inline: 14px; }
+  .shell .topbar {
+    gap: 8px;
+    padding-inline: max(12px, env(safe-area-inset-left)) max(12px, env(safe-area-inset-right));
+    touch-action: pan-y pinch-zoom;
+  }
+  .shell .topbar #menuBtn {
+    display: inline-grid;
+    place-items: center;
+    flex: 0 0 44px;
+    width: 44px;
+    height: 44px;
+    min-height: 44px;
+    padding: 0;
+  }
+  .shell .topbar .phone-brand { width: 34px; }
+  .shell .side { touch-action: pan-y pinch-zoom; }
+  .shell .side button { touch-action: pan-y pinch-zoom; }
   .shell #main { padding-bottom: calc(var(--phone-nav-height) + env(safe-area-inset-bottom) + 22px); }
   .phone-nav {
     position: fixed;
