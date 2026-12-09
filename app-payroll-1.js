@@ -104,7 +104,7 @@ document.addEventListener('focusout', e => {
   if (t.classList && t.classList.contains('num') && t.value === '') t.value = '0';
 });
 document.addEventListener('click', e => {
-  if (notesOpen && !e.target.closest('.bell-wrap')) { notesOpen = false; $('notesPanel').hidden = true; }
+  if (notesOpen && !e.composedPath().some(node => node instanceof Element && node.classList.contains('bell-wrap'))) { notesOpen = false; $('notesPanel').hidden = true; }
 });
 document.addEventListener('keydown', e => {
   if (e.key !== 'Escape' || !$('modalBg')) return;
@@ -244,7 +244,7 @@ async function signIn(e) {
     $('loginErr').textContent = /invalid/i.test(err.message) ? 'Неверная почта или пароль' : err.message;
   }
 }
-function signOut() { clearInterval(pollTimer); saveSession(null); location.reload(); }
+async function signOut() { clearInterval(pollTimer); await Promise.race([pushBeforeSignOut(),new Promise(resolve=>setTimeout(resolve,1200))]); saveSession(null); location.reload(); }
 
 async function start() {
   if (!session) { $('login').hidden = false; $('app').hidden = true; return; }
@@ -428,7 +428,7 @@ async function loadNotes() {
     if (fresh.length) toast(fresh.length === 1 ? fresh[0].title + (fresh[0].body ? ': ' + fresh[0].body : '') : 'Новых уведомлений: ' + fresh.length);
   }
   seenIds = new Set(rows.map(n => n.id));
-  notes = rows;
+  notes = rows.filter(n=>n.title!=='Проверка пушей CRM');
   paintBell();
   if (notesOpen) paintNotes();
 }
@@ -441,14 +441,16 @@ function paintBell() {
 function paintNotes() {
   const unread = notes.filter(n => !n.read).length;
   $('notesPanel').innerHTML = `<div class="np-h"><b>Уведомления</b>${unread ? '<button class="ghost sm" onclick="readAll()">Прочитать все</button>' : ''}</div>` +
+    '<section class="crm-push-box" aria-label="Пуши на телефон"><p data-push-status role="status"></p><div data-push-actions></div></section>' +
     (notes.map(n => `<div class="note ${n.read ? '' : 'new'}" onclick="readNote('${n.id}')">
       <div class="n-t">${esc(n.title)}</div>${n.body ? `<div class="n-b">${esc(n.body)}</div>` : ''}
       <div class="n-d">${fmtDT(n.created_at)}</div></div>`).join('') || '<div class="empty">Пока пусто</div>');
+  pushRenderInfo();
 }
 function toggleNotes() {
   notesOpen = !notesOpen;
   $('notesPanel').hidden = !notesOpen;
-  if (notesOpen) { paintNotes(); loadNotes(); }
+  if (notesOpen) { paintNotes(); loadNotes(); pushRefresh(); }
 }
 async function readNote(id) {
   const n = notes.find(x => x.id === id);

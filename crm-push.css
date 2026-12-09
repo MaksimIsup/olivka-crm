@@ -1,0 +1,13 @@
+.crm-push-box{padding:.65rem .85rem;border-bottom:1px solid var(--line);color:var(--ink);line-height:1.4}
+.crm-push-box p{margin:0;font-size:.875rem;overflow-wrap:anywhere}
+.crm-push-box [data-push-actions]{display:flex;flex-wrap:wrap;gap:.55rem}
+.crm-push-box [data-push-actions]:not(:empty){margin-top:.55rem}
+.crm-push-box button{min-height:36px}
+@media(max-width:767px){.crm-push-box button{min-height:44px}}
+@media(max-width:767px){
+  .shell .topbar .bell-wrap{position:static}
+  .shell .topbar #notesPanel{
+    position:absolute;inset:auto max(10px, env(safe-area-inset-right)) auto max(10px, env(safe-area-inset-left));
+    top:calc(100% + 6px);width:auto;max-height:65dvh
+  }
+}
