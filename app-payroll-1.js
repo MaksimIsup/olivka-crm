@@ -104,7 +104,7 @@ document.addEventListener('focusout', e => {
   if (t.classList && t.classList.contains('num') && t.value === '') t.value = '0';
 });
 document.addEventListener('click', e => {
-  if (notesOpen && !e.target.closest('.bell-wrap')) { notesOpen = false; $('notesPanel').hidden = true; }
+  if (notesOpen && !e.composedPath().some(node => node instanceof Element && node.classList.contains('bell-wrap'))) { notesOpen = false; $('notesPanel').hidden = true; }
 });
 document.addEventListener('keydown', e => {
   if (e.key !== 'Escape' || !$('modalBg')) return;
