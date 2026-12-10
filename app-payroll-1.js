@@ -8,6 +8,7 @@ const STAGES = [
   ['approval', 'Согласование макета', '#557d9c'],
   ['revisions', 'Правки', '#bb7548'],
   ['print', 'Разложен', '#795ba6'],
+  ['printing', 'Печать', '#367c81'],
   ['fill', 'Заливка', '#a95478'],
   ['ship', 'Отправка', '#4e8156']
 ];
@@ -783,7 +784,7 @@ async function home() {
 // ---------- воронка ----------
 const BOARD_COMPACT = '(max-width: 1180px)';
 const boardStageOrder = new Map(ALL_STAGES.map(([key], index) => [key, index]));
-const boardStageShort = { new: 'Новые', layout: 'Макет', approval: 'Согласование', revisions: 'Правки', print: 'Разложен', fill: 'Заливка', ship: 'Отправка', cancelled: 'Отменён' };
+const boardStageShort = { new: 'Новые', layout: 'Макет', approval: 'Согласование', revisions: 'Правки', print: 'Разложен', printing: 'Печать', fill: 'Заливка', ship: 'Отправка', cancelled: 'Отменён' };
 const pendingStageUpdates = new Set();
 let boardStage = null;
 let draggedBoardOrder = null;
@@ -893,7 +894,7 @@ function boardHtml(orders) {
     ${stages.map(({ key, label, color, orders }) => `<button type="button" data-board-stage="${key}" aria-label="${label}, заказов: ${orders.length}"
       aria-pressed="${key === boardStage}" style="--board-stage-color:${color}"><span>${boardStageShort[key]}</span><b>${orders.length}</b></button>`).join('')}
   </div>
-  <div class="board-columns">
+  <div class="board-columns" style="--board-column-count:${stages.length}">
     ${stages.map(({ key, label, color, orders }) => `<section class="board-column" data-board-column="${key}" data-selected="${key === boardStage}"
       style="--board-stage-color:${color}" aria-labelledby="board-title-${key}">
       <header class="board-column-head">
