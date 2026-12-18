@@ -918,6 +918,7 @@ function bindBoardBatchToolbar() {
     }
   }
   $('boardBatchMove').addEventListener('click', () => moveBoardBatch([...pickedBoardOrders], $('boardBatchStage').value));
+  bindReworkPanel();
 }
 
 const WORKSHOP_STAGES = ['print','printing','fill','ship'];
@@ -1168,6 +1169,7 @@ function syncBoardBatch() {
   $('boardBatchCount').textContent = 'Выбрано: ' + pickedBoardOrders.size;
   $('boardBatchMove').disabled = !pickedBoardOrders.size || !Object.hasOwn(SL, $('boardBatchStage').value);
   $('boardBatchStatus').textContent = boardBatchMessage;
+  syncReworkPanel();
 }
 
 async function moveBoardBatch(ids, stage) {
