@@ -831,6 +831,7 @@ const pickedBoardOrders = new Set();
 let boardPicking = false;
 let boardBatchBusy = false;
 let boardBatchMessage = '';
+let boardBarResize = null;
 
 async function funnel() {
   const [orders, contacts] = await Promise.all([
@@ -887,6 +888,17 @@ async function funnel() {
     paintBoard();
   });
   $('boardBatchStage').addEventListener('change', syncBoardBatch);
+  const batchPanel = $('boardBatch');
+  const topbar = document.querySelector('#appContent > .topbar');
+  if (topbar) {
+    const syncTop = () => batchPanel.style.setProperty('--board-sticky-top', topbar.offsetHeight + 'px');
+    syncTop();
+    if ('ResizeObserver' in window) {
+      boardBarResize?.disconnect();
+      boardBarResize = new ResizeObserver(syncTop);
+      boardBarResize.observe(topbar);
+    }
+  }
   $('boardBatchMove').addEventListener('click', () => moveBoardBatch([...pickedBoardOrders], $('boardBatchStage').value));
   bindBoard($('board'));
   paintBoard();
@@ -930,8 +942,8 @@ function boardCardHtml(order) {
   const title = orderTitle(order);
   const dateText = order.due_date ? date : '';
   const deadlineLabel = label && label !== dateText ? label : '';
-  return `<article class="board-order-card" id="board-order-${esc(order.id)}" data-board-order="${esc(order.id)}" draggable="true"${pendingStageUpdates.has(order.id) ? ' aria-busy="true"' : ''}>
-    ${boardPicking ? `<label class="board-batch-pick"><input type="checkbox" data-board-pick aria-label="Выбрать заказ ${esc(number)}"${pickedBoardOrders.has(order.id) ? ' checked' : ''}${boardBatchBusy ? ' disabled' : ''}> Выбрать</label>` : ''}
+  return `<article class="board-order-card${boardPicking && pickedBoardOrders.has(order.id) ? ' is-picked' : ''}" id="board-order-${esc(order.id)}" data-board-order="${esc(order.id)}" draggable="true"${pendingStageUpdates.has(order.id) ? ' aria-busy="true"' : ''}>
+    ${boardPicking ? `<label class="board-batch-pick"><input type="checkbox" data-board-pick aria-label="Выбрать заказ ${esc(number)}"${pickedBoardOrders.has(order.id) ? ' checked' : ''}${boardBatchBusy ? ' disabled' : ''}></label>` : ''}
     <button class="board-order-open" id="board-open-${esc(order.id)}" type="button" data-open-board-order>
       <span class="board-visually-hidden">Открыть заказ</span>
       <span class="board-card-top"><span class="board-number">${esc(number)}</span>
@@ -991,6 +1003,7 @@ function bindBoard(board) {
   board.addEventListener('change', event => {
     if (event.target.matches('[data-board-pick]')) {
       const id = event.target.closest('[data-board-order]').dataset.boardOrder;
+      event.target.closest('[data-board-order]').classList.toggle('is-picked', event.target.checked);
       if (event.target.checked) pickedBoardOrders.add(id);
       else pickedBoardOrders.delete(id);
       boardBatchMessage = '';
