@@ -3207,6 +3207,16 @@ function preventNumberWheelChange(event) {
 }
 document.addEventListener('wheel', preventNumberWheelChange, {capture:true, passive:true});
 
+// Text-based decimal fields already trim leading zeros. Do the same for
+// native numeric fields without modifying decimal fractions or other inputs.
+document.addEventListener('input', event => {
+  const field = event.target;
+  if (!(field instanceof HTMLInputElement) || field.type !== 'number' || event.isComposing) return;
+  const old = field.value;
+  const next = old.replace(/^(-?)0+(?=[0-9])/, '$1');
+  if (next !== old) field.value = next;
+}, true);
+
 start();
 
 
