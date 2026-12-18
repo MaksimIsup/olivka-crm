@@ -50,13 +50,14 @@ const ICON = {
 };
 const GROUPS = [
   ['Продажи', [['inquiries', 'Заявки', 'both'], ['funnel', 'Воронка', 'both'], ['calc', 'Новый заказ', 'both'], ['orders', 'Заказы', 'both'], ['clients', 'Контакты', 'both'], ['tasks', 'Задачи', 'both'], ['docs', 'Документы', 'both']]],
-  ['Цех', [['production', 'Производство', 'both']]],
+  ['Цех', [['production', 'Производство', 'both'], ['stock', 'Склад', 'owner']]],
   ['Сотрудники', [['payroll', 'Заработок', 'both']]],
   ['Управление', [['home', 'Главная', 'owner'], ['finance', 'Финансы', 'owner'], ['products', 'Товары и затраты', 'owner'], ['reports', 'Отчёты', 'owner']]],
   ['Система', [['io', 'Импорт и экспорт', 'owner'], ['settings', 'Роли и доступ', 'owner']]]
 ];
 const ALL_SECTIONS = GROUPS.flatMap(g => g[1]);
 ICON.payroll = ICON.finance;
+ICON.stock = ICON.orders;
 ICON.production = 'M3 19.5h18V9l-6 3.25V9l-6 3.25V5H5L3 19.5z M8 16h1m3 0h1m3 0h1';
 ICON.inquiries = 'M4.5 6.25h15v11.5h-15z M5 7l7 5 7-5';
 const sectionLabel = (key,label) => key === 'payroll' ? (me?.role === 'owner' ? 'Зарплата менеджеров' : 'Мой заработок') : label;
@@ -435,7 +436,7 @@ function go(raw) {
     if (active) a.setAttribute('aria-current', 'page');
     else a.removeAttribute('aria-current');
   });
-  const fn = { home, funnel, production, inquiries, calc, orders, clients, tasks, docs, products, finance, reports, io, settings, payroll }[r];
+  const fn = { home, funnel, production, stock:stockPage, inquiries, calc, orders, clients, tasks, docs, products, finance, reports, io, settings, payroll }[r];
   const main = $('main');
   main.classList.remove('ui-enter');
   main.dataset.route = r;
