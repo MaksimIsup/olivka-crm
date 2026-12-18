@@ -1,0 +1,20 @@
+.olivka-quote {
+  box-sizing:border-box;
+  width:min(570px,calc(100% - 24px));
+  max-height:85dvh;
+  overflow:auto;
+  color:var(--ink);
+  background:var(--card);
+  border:1px solid var(--line);
+  padding:18px;
+  border-radius:14px;
+}
+.olivka-quote::backdrop { background:#26332270; }
+.olivka-quote header,.quote-actions {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.olivka-quote header {justify-content:space-between}
+.olivka-quote h2 {margin:0;font-size:19px}
+.olivka-quote pre {white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;line-height:1.55;background:var(--bg);border-radius:8px;padding:12px}
+.olivka-quote p:empty {display:none}
+.quote-actions a {min-height:44px;display:inline-flex;align-items:center;padding:0 12px;border-radius:8px}
+.quote-actions .quote-download {background:var(--brand-d);color:white;text-decoration:none}
+#main #cQuote {align-self:center;white-space:nowrap;min-height:44px}

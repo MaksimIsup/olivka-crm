@@ -108,7 +108,7 @@ document.addEventListener('click', e => {
   if (notesOpen && !e.composedPath().some(node => node instanceof Element && node.classList.contains('bell-wrap'))) { notesOpen = false; $('notesPanel').hidden = true; }
 });
 document.addEventListener('keydown', e => {
-  if (e.key !== 'Escape' || !$('modalBg')) return;
+  if (e.key !== 'Escape' || $('olivkaQuoteDialog')?.open || !$('modalBg')) return;
   e.preventDefault();
   closeModal();
 });
@@ -1355,6 +1355,7 @@ function renderOrderDrawer(o, isOwner, products, costs, tariff, opener, payrollS
           <div class="order-drawer-total"><span>Сумма заказа</span><strong id="mOrderTotal">${money(orderSum(o))}</strong></div>
           <div class="order-drawer-actions">
             ${isOwner ? `<button type="button" id="mOrderDelete" class="danger">${lineIcon(ICON.erase)}<span>Удалить заказ</span></button>` : ''}
+            ${isOwner ? '<button type="button" class="ghost" id="mQuote">КП в PDF</button>' : ''}
             <button type="submit" id="mOrderSave">${lineIcon(ICON.check)}<span>Сохранить</span></button>
           </div>
         </div>
@@ -1397,6 +1398,7 @@ function renderOrderDrawer(o, isOwner, products, costs, tariff, opener, payrollS
     dateSummary.dataset.tone = deadline.tone || '';
     dateSummary.textContent = [deadline.date, deadline.label].filter(Boolean).join(' · ') || 'Срок не задан';
   };
+  let quoteDraft=null;
   const updateTotal = () => {
     if (priceField) {
       priceField.disabled = !toggle.checked;
@@ -1410,6 +1412,7 @@ function renderOrderDrawer(o, isOwner, products, costs, tariff, opener, payrollS
     const updated = { ...o, qty: qtyField.valueAsNumber, price_per_unit:unitPrice,design_qty: designQty, design_price_per_unit: rate, design_included: designIncluded,extra_items:extras.items };
     const valid = extras.valid && qtyField.validity.valid && designQtyField.validity.valid &&
       (!toggle.checked || (rate != null && !Number.isNaN(rate) && (!priceField || priceField.validity.valid)));
+    quoteDraft = valid ? updated : null;
     $('mOrderTotal').textContent = valid ? money(orderSum(updated)) : '—';
     if (eco && valid) {
       const draft = {...updated, stage:stageField.value, manager_id:$('mManager')?.value || null};
@@ -1452,6 +1455,11 @@ function renderOrderDrawer(o, isOwner, products, costs, tariff, opener, payrollS
   drawer.afterClose = () => window.removeEventListener('beforeunload', warnUnload);
 
   $('mOrderClose').addEventListener('click', () => closeModal());
+  $('mQuote')?.addEventListener('click', () => {
+    updateTotal();
+    if (!quoteDraft) {toast('Проверьте количество и цены всех позиций перед созданием КП.',true);return;}
+    showOlivkaQuote({...quoteDraft,buyer_name:$('mBuyer').value,due_date:dueField.value});
+  });
   if (previous) $('mPreviousOrder').addEventListener('click', () => openOrder(previous.id));
   if (next) $('mNextOrder').addEventListener('click', () => openOrder(next.id));
   $('mOrderDelete')?.addEventListener('click', () => deleteOrder(o.id));
@@ -1716,7 +1724,7 @@ async function calc() {
   $('main').innerHTML = `<div class="editor-heading ph"><div>
     <a class="editor-back" href="#orders">${lineIcon(ICON.back)}<span>К заказам</span></a>
     <h2>Новый заказ</h2>
-  </div></div>
+  </div>${isOwner ? '<button type="button" class="ghost" id="cQuote">КП в PDF</button>' : ''}</div>
     <form id="newOrder" class="order-editor" novalidate>
       <div class="editor-fields">
         <section class="card editor-section" aria-labelledby="editorCustomer">
@@ -1807,6 +1815,7 @@ async function calc() {
   const selectedProduct = () => products.find(p => String(p.id) === fields.product.value);
   let extraEditor=null;
   let attemptedSubmit = false;
+  let quoteDraft = null;
 
   if (summary) summary.closest('details').open = window.matchMedia('(min-width: 768px)').matches;
 
@@ -1834,6 +1843,8 @@ async function calc() {
     if(assigneeName)assigneeName.textContent=availableAssignees.find(t=>t.user_id===assignee)?.full_name||me.full_name;
     const extra=extraEditor?.read()||{items:[],valid:true};
     const draft={product_id:product?.id,product_name:product?.name,qty,price_per_unit:price,design_qty:designs,design_price_per_unit:designRate,design_included:designIncluded,manager_id:assignee,stage:'new',extra_items:extra.items,customer_source:extraEnabled?fields.source.value:null};
+    quoteDraft = product && !missingPrice && extra.valid && fields.qty.validity.valid &&
+      (!fields.design.checked || designQty.validity.valid) ? draft : null;
     const result=orderEconomics(draft,productDetails,costs,null,true);
     const priceMessage = price == null
       ? 'Владелец должен указать цену за штуку в карточке товара.'
@@ -1901,6 +1912,11 @@ async function calc() {
   if(extraEnabled)extraEditor=bindExtraItems($('cExtraItems'),products,[],updateSummary,'c');
   fields.design.addEventListener('change', updateDesign);
   updateDesign();
+  $('cQuote')?.addEventListener('click', () => {
+    updateSummary();
+    if (!quoteDraft) {toast('Выберите товар и проверьте тираж и цены перед созданием КП.',true);return;}
+    showOlivkaQuote({...quoteDraft,buyer_name:fields.buyer.value,due_date:fields.due.value});
+  });
 
   form.addEventListener('submit', async event => {
     event.preventDefault();
