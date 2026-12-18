@@ -1,0 +1,19 @@
+#main .stock-card {margin-bottom:14px}
+#main .stock-card h3 {margin:0 0 12px}
+#main .stock-add {display:grid;grid-template-columns:minmax(0,2fr) minmax(100px,1fr) auto;align-items:end;gap:10px}
+#main .stock-add label {min-width:0;align-items:stretch}
+#main .stock-add :is(input,button,.olive-select-trigger) {min-height:44px}
+#main .stock-line {display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}
+#main .stock-line small {display:block;color:var(--muted);margin-top:4px}
+#main .stock-line p {margin:4px 0 0}
+#main .stock-controls {display:flex;gap:8px;flex-shrink:0}
+#main .stock-controls button {min-height:44px}
+#main .stock-change {text-align:right;white-space:nowrap}
+#stockMoveForm label {margin:8px 0}
+@media(max-width:480px){
+  #main .stock-add {grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+  #main .stock-add label:first-child {grid-column:1/-1}
+  #main .stock-add input,#stockMoveForm input {font-size:16px}
+  #main .stock-line:not(.stock-ledger) {align-items:stretch;flex-direction:column}
+  #main .stock-controls button {flex:1}
+}
