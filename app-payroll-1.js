@@ -721,12 +721,14 @@ function tierHint(tiers,qty,base){
   return money(price)+' / шт.'+(tier?' · от '+tier.min+' шт.':'');
 }
 async function pricedCatalog(){
-  const [rows,prices]=await Promise.all([
+  const [rows,prices,layout]=await Promise.all([
     q('product_list','select=id,name,sale_price,design_price,design_included&active=eq.true&order=name'),
-    payrollSafe('olivka_catalog_price_tiers',{})
+    payrollSafe('olivka_catalog_price_tiers',{}),
+    payrollSafe('olivka_catalog_layout_defaults',{})
   ]);
   if(prices.error && await supportsOrderExtras())throw Error('Не удалось загрузить тарифы по тиражу: '+prices.error);
-  return rows.map(p=>({...p,price_tiers:prices.data?.[p.id]||[]}));
+  if(layout.error)throw Error('Не удалось загрузить настройки раскладки.');
+  return rows.map(p=>({...p,price_tiers:prices.data?.[p.id]||[],layout_defaults:layout.data?.[p.id]||null}));
 }
 const newOrderLink = `<a class="order-action" href="#calc">${lineIcon(ICON.plus)}<span>Новый заказ</span></a>`;
 const stageBadge = stage => `<span class="pill stage-pill" style="--stage-color:${SC[stage] || 'var(--muted)'}">${esc(stageName(stage))}</span>`;
@@ -1408,7 +1410,7 @@ function renderOrderDrawer(o, isOwner, products, costs, tariff, opener, payrollS
           </div>
           ${extraEnabled ? '<div id="mExtraItems" class="multi-items"></div>' : (orderExtras(o).length?'<p class="err">Дополнительные позиции недоступны для редактирования.</p>':'')}
         </section>
-        <section class="order-drawer-section">${orderWorkFields('m',isOwner,o,payrollSnapshot)}</section>
+        <section class="order-drawer-section">${orderWorkFields('m',isOwner,o,payrollSnapshot,catalog.find(p=>p.id===o.product_id))}</section>
         <section class="order-drawer-section" aria-labelledby="orderNotesHeading">
           <h3 id="orderNotesHeading"><label for="mNote">Внутренний комментарий</label></h3>
           <textarea id="mNote" rows="3">${esc(o.note || '')}</textarea>
@@ -1487,8 +1489,7 @@ function renderOrderDrawer(o, isOwner, products, costs, tariff, opener, payrollS
     const unitPrice=tierPrice(o.price_tier_snapshot,qtyField.valueAsNumber,o.price_per_unit);
     $('mTierPrice').value=unitPrice??'';$('mTierHint').textContent=tierHint(o.price_tier_snapshot,qtyField.valueAsNumber,o.price_per_unit);
     const work=getWorkPayFields('m',isOwner);
-    const currentManagerRate=$('mManagerDesignRate')?.valueAsNumber;
-    const updated = { ...o, ...work.payload, manager_design_rate_input:Number.isFinite(currentManagerRate)?currentManagerRate:null, qty: qtyField.valueAsNumber, price_per_unit:unitPrice,design_qty: designQty, design_price_per_unit: rate, design_included: designIncluded,extra_items:extras.items };
+    const updated = { ...o, ...work.payload, manager_design_rate_input:payrollSnapshot?.manager_design_override, layout_preview_rate:work.previewRate, qty: qtyField.valueAsNumber, price_per_unit:unitPrice,design_qty: designQty, design_price_per_unit: rate, design_included: designIncluded,extra_items:extras.items };
     const valid = extras.valid && qtyField.validity.valid && designQtyField.validity.valid &&
       (!toggle.checked || (rate != null && !Number.isNaN(rate) && (!priceField || priceField.validity.valid)));
     quoteDraft = valid ? updated : null;
@@ -1943,7 +1944,7 @@ async function calc() {
     const work=getWorkPayFields('c',isOwner);
     const result=orderEconomics(draft,productDetails,costs,null,true);
     const primary=orderLineEconomics(draft,productDetails,costs,null,true);
-    showWorkPaySummary('c',product&&work.valid&&!missingPrice&&extra.valid?{...draft,...work.payload}:null,{...result,primaryDesign:primary.designPay,defaultDesignRate:product?.design_price});
+    showWorkPaySummary('c',product&&work.valid&&!missingPrice&&extra.valid?{...draft,...work.payload,layout_preview_rate:work.previewRate}:null,{...result,primaryDesign:primary.designPay,defaultDesignRate:product?.design_price});
     const priceMessage = price == null
       ? 'Владелец должен указать цену за штуку в карточке товара.'
       : 'Владелец должен указать цену за дизайн в карточке товара.';
@@ -1988,7 +1989,7 @@ async function calc() {
   });
   fields.buyer.addEventListener('input', () => updateField(fields.buyer));
   fields.due.addEventListener('input', () => updateField(fields.due));
-  fields.product.addEventListener('change', updateSummary);
+  fields.product.addEventListener('change', () => {applyNewLayoutDefaults(selectedProduct());updateSummary();});
   fields.manager?.addEventListener('change',updateSummary);
   fields.source?.addEventListener('change',updateSummary);
   for (const field of [fields.qty, designQty]) {
@@ -2010,6 +2011,7 @@ async function calc() {
     updateSummary();
   };
   if(extraEnabled)extraEditor=bindExtraItems($('cExtraItems'),products,[],updateSummary,'c');
+  applyNewLayoutDefaults(selectedProduct());
   fields.design.addEventListener('change', updateDesign);
   updateDesign();
   $('cQuote')?.addEventListener('click', () => {
@@ -2633,6 +2635,7 @@ function productFields(id, p, tierEnabled=false, websiteEnabled=false) {
     </select></label>
       <label>Тариф за один дизайн, ₽<input id="pg_${id}" type="number" min="0" step="0.01" inputmode="decimal" value="${esc(p.design_price ?? '')}" aria-describedby="pg_hint_${id}"><small id="pg_hint_${id}" class="muted">Начисляется менеджеру за каждый дизайн.</small></label>
     </div></section>
+    ${productLayoutFields(id,p)}
     <section class="product-group"><h4>${lineIcon(ICON.finance)}<span>Себестоимость и доставка</span></h4><div class="form product-grid">
       <label>Себестоимость за шт., ₽${nf('pc_' + id, p.unit_cost)}</label>
       <label>Доставка за заказ, ₽${nf('pd_' + id, p.delivery_cost)}<small class="muted">Один раз на весь заказ, независимо от тиража.</small></label>
@@ -2648,6 +2651,7 @@ function productFields(id, p, tierEnabled=false, websiteEnabled=false) {
 function readProductFields(id) {
   const designPrice = $('pg_' + id);
   const pricing=readTierFields(id);if(pricing===null)return null;
+  const layout=readProductLayoutFields(id);if(layout===null)return null;
   const website=$('websiteSection_'+id);
   if(website?.value && !((pricing.sale_price ?? $('ps_'+id).valueAsNumber)>0)){toast('Для публикации на сайте укажите цену больше нуля.',true);return null;}
   return {
@@ -2661,6 +2665,7 @@ function readProductFields(id) {
     manager_fee_type: $('pt_' + id).value,
     manager_fee_value: num($('pv_' + id).value),
     ...pricing,
+    ...layout,
     ...(website?{website_section:website.value||null}:{})
   };
 }

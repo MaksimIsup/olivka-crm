@@ -1,48 +1,76 @@
-const workPayLayoutRate=40;
 const workPayCountMax=100000;
-const workPayRateMax=1000000;
 
-function orderWorkFields(prefix,isOwner,order={},snapshot=null) {
-  const count=Number(order.layout_qty ?? 0);
-  const designRate=snapshot?.manager_design_override;
-  const toggle=(label,key,enabled)=>`<label class="work-pay-check"><input id="${prefix}${key}" data-initial="${enabled}" type="checkbox" ${enabled?'checked':''}>${label}</label>`;
-  return `<fieldset class="work-pay-fields" id="${prefix}WorkPay">
+function orderLayoutDefaults(product) {
+  return product?.layout_defaults || {configured:false,rate:null,qty:0,pay:false};
+}
+function applyNewLayoutDefaults(product) {
+  const root=$('cWorkPay'), layout=$('cLayoutQty');
+  if(!root || !layout)return;
+  const conf=orderLayoutDefaults(product);
+  root.dataset.layoutConfigured=String(conf.configured);
+  root.dataset.layoutRate=conf.rate??'';
+  root.querySelector('.work-pay-row').hidden=!conf.configured;
+  root.querySelector('.work-pay-layout-note').hidden=!!conf.configured;
+  const check=$('cPayLayout');
+  if(check){check.checked=!!conf.pay;check.disabled=!conf.configured;check.closest('label').hidden=!conf.configured;}
+  layout.disabled=!conf.configured;
+  layout.value=conf.configured?conf.qty:0;
+  const hint=root.querySelector('.work-pay-layout-rate');
+  hint.textContent=conf.rate==null?'По тарифу товара.':money(conf.rate)+' за раскладку. На сумму заказа для клиента не влияет.';
+}
+
+function orderWorkFields(prefix,isOwner,order={},snapshot=null,product=null) {
+  const count=Number(order.layout_qty ?? 0),conf=orderLayoutDefaults(product);
+  const oldRate=order.layout_rate_snapshot ?? (count>0?40:null);
+  const effectiveRate=oldRate??conf.rate;
+  const configured=oldRate!=null || conf.configured;
+  const toggle=(label,key,enabled,visible=true)=>`<label class="work-pay-check" ${visible?'':'hidden'}><input id="${prefix}${key}" data-initial="${enabled}" type="checkbox" ${enabled?'checked':''} ${visible?'':'disabled'}>${label}</label>`;
+  return `<fieldset class="work-pay-fields" id="${prefix}WorkPay" data-layout-configured="${configured}" data-layout-rate="${esc(effectiveRate??'')}">
     <legend>Работы и начисления менеджеру</legend>
-    <div class="work-pay-row">
-      <label>Количество раскладок<input id="${prefix}LayoutQty" data-initial="${esc(order.layout_qty ?? '')}" type="number" step="1" min="0" max="${workPayCountMax}" inputmode="numeric" value="${esc(count)}" required></label>
-      <p class="muted">40 ₽ за раскладку. На сумму заказа для клиента не влияет.</p>
+    <div class="work-pay-row" ${configured?'':'hidden'}>
+      <label>Количество раскладок<input id="${prefix}LayoutQty" data-initial="${esc(order.layout_qty ?? '')}" type="number" step="1" min="0" max="${workPayCountMax}" inputmode="numeric" value="${esc(count)}" ${configured?'required':'disabled'}></label>
+      <p class="muted work-pay-layout-rate">${effectiveRate==null?'По тарифу товара.':money(effectiveRate)+' за раскладку. На сумму заказа для клиента не влияет.'}</p>
     </div>
+    <p class="muted work-pay-layout-note" ${configured?'hidden':''}>Раскладка не настроена в карточке товара.</p>
     ${isOwner?`<div class="work-pay-flags">
       ${toggle('Начислить за работу менеджера','PayFee',order.pay_fee!==false)}
       ${toggle('Начислить за дизайн','PayDesign',order.pay_design!==false)}
-      ${toggle('Начислить за раскладку','PayLayout',order.pay_layout!==false)}
-    </div>
-    <label>Менеджеру за один дизайн основной позиции, ₽
-      <input id="${prefix}ManagerDesignRate" data-initial="${esc(designRate ?? '')}" type="number" min="0" max="${workPayRateMax}" step="0.01" inputmode="decimal" value="${esc(designRate ?? '')}" placeholder="Тариф по умолчанию">
-      <small>Это ставка менеджера, а не цена клиента. Пустое поле оставляет тариф по умолчанию.</small>
-    </label>`:'<p class="muted">За выполненные работы начисления рассчитываются автоматически по установленным ставкам.</p>'}
+      ${toggle('Начислить за раскладку','PayLayout',order.pay_layout ?? (oldRate!=null ? true : !!conf.pay),configured)}
+    </div><p class="muted">Ставка дизайна берётся из товара. В заказе её не нужно вводить повторно.</p>`:'<p class="muted">Для заказа действуют настройки начислений владельца.</p>'}
     <p class="work-pay-breakdown" id="${prefix}WorkPaySummary" aria-live="polite"></p>
   </fieldset>`;
 }
 function getWorkPayFields(prefix,isOwner) {
   const root=$(prefix+'WorkPay');
   if(!root) return {valid:true,payload:{}};
-  const layout=$(prefix+'LayoutQty');
-  const rate=isOwner?$(prefix+'ManagerDesignRate'):null;
-  const count=layout.valueAsNumber;
-  const payload=prefix==='c'||count!==Number(layout.dataset.initial||0)?{layout_qty:count}:{};
+  const layout=$(prefix+'LayoutQty'),configured=root.dataset.layoutConfigured==='true';
+  const count=configured?layout.valueAsNumber:0;
+  const payload=configured&&(prefix==='c'||count!==Number(layout.dataset.initial||0))?{layout_qty:count}:{};
   if(isOwner){
     for(const [suffix,key] of [['PayFee','pay_fee'],['PayDesign','pay_design'],['PayLayout','pay_layout']]){
       const field=$(prefix+suffix);
-      if(prefix==='c' || field.checked!== (field.dataset.initial==='true'))payload[key]=field.checked;
-    }
-    // Never store this rate in the published orders row.
-    if(rate.value!==rate.dataset.initial){
-      payload.manager_design_rate_apply=true;
-      payload.manager_design_rate_input=rate.value===''?null:rate.valueAsNumber;
+      if(!field.disabled&&(prefix==='c' || field.checked!== (field.dataset.initial==='true')))payload[key]=field.checked;
+      if(suffix==='PayLayout' && !field.disabled && prefix==='m' && count>0 && Number(layout.dataset.initial||0)===0)payload[key]=field.checked;
     }
   }
-  return {valid:layout.validity.valid&&Number.isInteger(count)&&(!rate||rate.validity.valid),payload};
+  return {valid:!configured||(layout.validity.valid&&Number.isInteger(count)),payload,
+    previewRate:root.dataset.layoutRate===''?0:Number(root.dataset.layoutRate)};
+}
+function productLayoutFields(id,p) {
+  return `<section class="product-group"><h4>Раскладка</h4><div class="form product-grid">
+    <label>Ставка за одну раскладку, ₽<input id="layoutRate_${id}" type="number" min="0" max="1000000" step="0.01" value="${esc(p.layout_pay_rate??'')}" placeholder="Пусто, если раскладки нет"></label>
+    <label>Раскладок по умолчанию<input id="layoutQty_${id}" type="number" min="0" max="100000" step="1" value="${esc(p.layout_pay_qty??0)}"></label>
+    <label class="work-pay-check"><input id="layoutPay_${id}" type="checkbox" ${p.layout_pay_default?'checked':''}>Начислять менеджеру по умолчанию</label>
+    <small class="muted">Новые заказы подставят эти настройки. Уже начисленное не пересчитывается.</small>
+  </div></section>`;
+}
+function readProductLayoutFields(id) {
+  const rate=$('layoutRate_'+id), qty=$('layoutQty_'+id),pay=$('layoutPay_'+id);
+  if(!rate||!qty||!pay)return {};
+  if(!rate.reportValidity()||!qty.reportValidity())return null;
+  const count=qty.value===''?0:qty.valueAsNumber;
+  if(rate.value===''&&(count>0||pay.checked)){toast('Укажите ставку раскладки или уберите количество и начисление.',true);return null;}
+  return {layout_pay_rate:rate.value===''?null:rate.valueAsNumber,layout_pay_qty:count,layout_pay_default:pay.checked};
 }
 function workPayPreview(order,base){
   const assignee=orderAssigneeRole(order.manager_id);
@@ -53,7 +81,7 @@ function workPayPreview(order,base){
   const rate=order.manager_design_rate_input??base.defaultDesignRate;
   const design=order.pay_design===false?0:rate==null?usualDesign:
     usualDesign-firstDesign+Number(order.design_qty||0)*Number(rate);
-  const layout=order.pay_layout===false?0:Number(order.layout_qty||0)*workPayLayoutRate;
+  const layout=order.pay_layout===false?0:Number(order.layout_qty||0)*Number(order.layout_preview_rate ?? order.layout_rate_snapshot ?? 0);
   return {fee,design,layout,total:fee+design+layout};
 }
 function showWorkPaySummary(prefix,order,base) {
@@ -61,6 +89,7 @@ function showWorkPaySummary(prefix,order,base) {
   if(!target) return;
   if(me?.role!=='owner'){target.textContent=''; return;}
   if(!order||!base){target.textContent='Проверьте количество и цены.';return;}
+  if(orderAssigneeRole(order.manager_id)!=='manager'){target.textContent='Ответственным не выбран менеджер. Начислений не будет.';return;}
   const p=workPayPreview(order,base);
   target.textContent='Предварительно: работа '+money(p.fee)+' · дизайн '+money(p.design)+' · раскладка '+money(p.layout)+' · всего '+money(p.total);
 }

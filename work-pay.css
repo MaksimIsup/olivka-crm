@@ -7,3 +7,5 @@
 .work-pay-fields .work-pay-check input {height:17px;width:17px;min-height:0;margin:0}
 .work-pay-breakdown:empty {display:none}
 @media(max-width:480px){.work-pay-row{grid-template-columns:1fr}.work-pay-fields input[type=number]{font-size:16px}}
+.product-group .work-pay-check {display:flex;flex-direction:row;align-items:center;gap:8px;min-height:44px}
+.product-group .work-pay-check input[type=checkbox] {width:17px;height:17px;min-height:0;margin:0}
