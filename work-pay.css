@@ -1,0 +1,9 @@
+.work-pay-fields {display:grid;min-width:0;gap:12px;margin:12px 0;padding:13px;border:1px solid var(--line);border-radius:11px}
+.work-pay-fields legend {max-width:100%;padding:0 6px;font-weight:650;color:var(--ink2);overflow-wrap:anywhere}
+.work-pay-row {display:grid;grid-template-columns: minmax(0,200px) minmax(0,1fr);align-items:end;gap:9px}
+.work-pay-fields p {margin:0;font-size:13px}
+.work-pay-flags {display:grid;gap:7px}
+.work-pay-fields .work-pay-check {display:flex;flex-direction:row;align-items:center;gap:9px;min-height:36px}
+.work-pay-fields .work-pay-check input {height:17px;width:17px;min-height:0;margin:0}
+.work-pay-breakdown:empty {display:none}
+@media(max-width:480px){.work-pay-row{grid-template-columns:1fr}.work-pay-fields input[type=number]{font-size:16px}}

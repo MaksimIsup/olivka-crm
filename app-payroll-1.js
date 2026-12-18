@@ -669,7 +669,8 @@ function orderLineEconomics(o, products, costs, snapshot = null, preview = false
     }
   }
   e.designPay = designPay;
-  e.fee = fee + designPay;
+  e.layoutPay = eligible && snapshot && !preview ? num(snapshot.layout) : 0;
+  e.fee = fee + designPay + e.layoutPay;
   e.profit = e.amount - e.cost - e.ad - e.fee;
   return e;
 }
@@ -702,9 +703,9 @@ function orderEconomics(o,products,costs,snapshot=null,preview=false){
   const lines=orderLines(o),deliveryIndex=deliveryLineIndex(lines,products);
   return lines.reduce((total,line,index)=>{
     const v=orderLineEconomics(line,products,costs,orderLineSnapshot(snapshot,line,index),preview,index===deliveryIndex);
-    for(const k of ['amount','cost','delivery','ad','fee','designPay','profit'])total[k]+=v[k];
+    for(const k of ['amount','cost','delivery','ad','fee','designPay','layoutPay','profit'])total[k]+=v[k];
     return total;
-  },{amount:0,cost:0,delivery:0,ad:0,fee:0,designPay:0,profit:0});
+  },{amount:0,cost:0,delivery:0,ad:0,fee:0,designPay:0,layoutPay:0,profit:0});
 }
 async function supportsOrderExtras(){
   try{await q('orders','select=extra_items,price_tier_snapshot,customer_source&limit=0');return true;}catch{return false;}
@@ -781,8 +782,8 @@ async function home() {
   const monthOrders = active.filter(o => o.created_at && payrollDate(new Date(o.created_at)).slice(0,7) === month);
   const m = monthOrders.reduce((s, o) => {
     const e = orderEconomics(o, products, costs, payrollEco.data?.[o.id]);
-    return { amount: s.amount + e.amount, profit: s.profit + e.profit, ad: s.ad + e.ad, fee: s.fee + e.fee, designPay: s.designPay + e.designPay, cost: s.cost + e.cost };
-  }, { amount: 0, profit: 0, ad: 0, fee: 0, designPay: 0, cost: 0 });
+    return { amount: s.amount + e.amount, profit: s.profit + e.profit, ad: s.ad + e.ad, fee: s.fee + e.fee, designPay: s.designPay + e.designPay, layoutPay:s.layoutPay+e.layoutPay, cost: s.cost + e.cost };
+  }, { amount: 0, profit: 0, ad: 0, fee: 0, designPay: 0, layoutPay:0, cost: 0 });
   const monthFin = fin.filter(f => (f.date || '').slice(0, 7) === month);
   const extraIncome = monthFin.filter(f => f.kind === 'income').reduce((s, f) => s + num(f.amount), 0);
   const extraExpense = monthFin.filter(f => f.kind === 'expense').reduce((s, f) => s + num(f.amount), 0);
@@ -803,7 +804,7 @@ async function home() {
       ${stat('Выручка по заказам', money(m.amount), 'brand', '', 'reports')}
       ${stat('Себестоимость и доставка', money(m.cost), 'warn')}
       ${stat('Реклама', money(m.ad), 'warn')}
-      ${stat('Начислено менеджеру по заказам', money(m.fee), 'warn', 'В том числе дизайн: ' + money(m.designPay), 'payroll')}
+      ${stat('Начислено менеджеру по заказам', money(m.fee), 'warn', 'Дизайн: ' + money(m.designPay) + ' · раскладка: ' + money(m.layoutPay), 'payroll')}
       ${stat('Прибыль по заказам', money(m.profit), 'good')}
       ${stat('Обязательные платежи в месяц', money(fixedTotal), 'bad', '', 'finance')}
       ${stat('Доп. доходы', money(extraIncome), 'good')}
@@ -1400,13 +1401,14 @@ function renderOrderDrawer(o, isOwner, products, costs, tariff, opener, payrollS
               <label class="design-toggle"><input id="mDesign" type="checkbox" ${num(o.design_qty) ? 'checked' : ''}> Добавить дизайн</label>
               <div id="mDesignFields" class="order-drawer-grid design-fields" hidden>
                 ${designCountField('mDesignQty', o.design_qty)}
-                ${isOwner && !designIncluded ? `<label>Цена за дизайн, ₽<input id="mDesignPrice" type="number" value="${esc(designRate ?? '')}" min="0" step="0.01" inputmode="decimal" placeholder="Цена не задана"></label>` : ''}
+                ${isOwner && !designIncluded ? `<label>Цена клиента за один дизайн, ₽<input id="mDesignPrice" type="number" value="${esc(designRate ?? '')}" min="0" step="0.01" inputmode="decimal" placeholder="Цена не задана"></label>` : ''}
                 ${isOwner && designIncluded ? '<p class="muted">Дизайн включён в цену товара.</p>' : ''}
               </div>
             </div>
           </div>
           ${extraEnabled ? '<div id="mExtraItems" class="multi-items"></div>' : (orderExtras(o).length?'<p class="err">Дополнительные позиции недоступны для редактирования.</p>':'')}
         </section>
+        <section class="order-drawer-section">${orderWorkFields('m',isOwner,o,payrollSnapshot)}</section>
         <section class="order-drawer-section" aria-labelledby="orderNotesHeading">
           <h3 id="orderNotesHeading"><label for="mNote">Внутренний комментарий</label></h3>
           <textarea id="mNote" rows="3">${esc(o.note || '')}</textarea>
@@ -1417,8 +1419,9 @@ function renderOrderDrawer(o, isOwner, products, costs, tariff, opener, payrollS
             <div class="kv"><span>Себестоимость</span><b>− ${money(eco.cost-eco.delivery)}</b></div>
             <div class="kv"><span>Доставка за весь заказ</span><b>− ${money(eco.delivery)}</b></div>
             <div class="kv"><span>Реклама</span><b>− ${money(eco.ad)}</b></div>
-            <div class="kv"><span>Менеджеру за заказ</span><b>− ${money(eco.fee - eco.designPay)}</b></div>
+            <div class="kv"><span>Менеджеру за заказ</span><b>− ${money(eco.fee - eco.designPay - eco.layoutPay)}</b></div>
             <div class="kv"><span>Менеджеру за дизайн</span><b>− ${money(eco.designPay)}</b></div>
+            <div class="kv"><span>Менеджеру за раскладку</span><b>− ${money(eco.layoutPay)}</b></div>
             <div class="kv total"><span>Прибыль по заказу</span><b style="color:${eco.profit < 0 ? 'var(--bad)' : 'var(--good)'}">${money(eco.profit)}</b></div>
           </div>
         </section>` : ''}
@@ -1483,7 +1486,9 @@ function renderOrderDrawer(o, isOwner, products, costs, tariff, opener, payrollS
     const extras = drawer.extraEditor?.read() || {items:orderExtras(o),valid:true};
     const unitPrice=tierPrice(o.price_tier_snapshot,qtyField.valueAsNumber,o.price_per_unit);
     $('mTierPrice').value=unitPrice??'';$('mTierHint').textContent=tierHint(o.price_tier_snapshot,qtyField.valueAsNumber,o.price_per_unit);
-    const updated = { ...o, qty: qtyField.valueAsNumber, price_per_unit:unitPrice,design_qty: designQty, design_price_per_unit: rate, design_included: designIncluded,extra_items:extras.items };
+    const work=getWorkPayFields('m',isOwner);
+    const currentManagerRate=$('mManagerDesignRate')?.valueAsNumber;
+    const updated = { ...o, ...work.payload, manager_design_rate_input:Number.isFinite(currentManagerRate)?currentManagerRate:null, qty: qtyField.valueAsNumber, price_per_unit:unitPrice,design_qty: designQty, design_price_per_unit: rate, design_included: designIncluded,extra_items:extras.items };
     const valid = extras.valid && qtyField.validity.valid && designQtyField.validity.valid &&
       (!toggle.checked || (rate != null && !Number.isNaN(rate) && (!priceField || priceField.validity.valid)));
     quoteDraft = valid ? updated : null;
@@ -1491,14 +1496,19 @@ function renderOrderDrawer(o, isOwner, products, costs, tariff, opener, payrollS
     if (eco && valid) {
       const draft = {...updated, stage:stageField.value, manager_id:$('mManager')?.value || null};
       const current = orderEconomics(draft, products, costs, payrollSnapshot, true);
-      const [cost, delivery, ad, fee, designPay, profit] = $('mOrderEconomics').querySelectorAll('b');
+      const primary = orderLineEconomics(draft,products,costs,orderLineSnapshot(payrollSnapshot,draft,0),true);
+      showWorkPaySummary('m',draft,{...current,primaryDesign:primary.designPay,defaultDesignRate:payrollSnapshot?.design_rate ?? product?.design_price});
+      const [cost, delivery, ad, fee, designPay, layoutPay, profit] = $('mOrderEconomics').querySelectorAll('b');
+      const details=workPayPreview(draft,{...current,primaryDesign:primary.designPay,defaultDesignRate:payrollSnapshot?.design_rate ?? product?.design_price});
       cost.textContent = '− ' + money(current.cost-current.delivery);
       delivery.textContent = '− ' + money(current.delivery);
       ad.textContent = '− ' + money(current.ad);
-      fee.textContent = '− ' + money(current.fee - current.designPay);
-      designPay.textContent = '− ' + money(current.designPay);
-      profit.textContent = money(current.profit);
-      profit.style.color = current.profit < 0 ? 'var(--bad)' : 'var(--good)';
+      fee.textContent = '− ' + money(details.fee);
+      designPay.textContent = '− ' + money(details.design);
+      layoutPay.textContent = '− ' + money(details.layout);
+      const net=current.amount-current.cost-current.ad-details.total;
+      profit.textContent = money(net);
+      profit.style.color = net < 0 ? 'var(--bad)' : 'var(--good)';
     }
   };
 
@@ -1509,6 +1519,7 @@ function renderOrderDrawer(o, isOwner, products, costs, tariff, opener, payrollS
   stageField.addEventListener('change', () => {updateSummary();updateTotal();});
   $('mManager')?.addEventListener('change',updateTotal);
   dueField.addEventListener('input', updateSummary);
+  $('mWorkPay').addEventListener('input',updateTotal);
 
   const readFields = () => JSON.stringify([...form.elements]
     .filter(field => field.id && !field.disabled && !field.readOnly && field.matches('input, select, textarea'))
@@ -1582,6 +1593,11 @@ async function saveOrderCard(id, catalogDesignRate) {
     row.manager_id = $('mManager').value || null;
     if (design && designPrice) row.design_price_per_unit = designPrice.valueAsNumber;
   }
+  const work=getWorkPayFields('m',me.role==='owner');
+  if(!work.valid){showOrderDrawerError('Проверьте количество раскладок и ставку дизайна.');return;}
+  if(me.role==='owner' && design && designPrice && Number(drawer.order.design_price_per_unit)!==designPrice.valueAsNumber &&
+      !Object.hasOwn(work.payload,'pay_design'))work.payload.pay_design=$('mPayDesign').checked;
+  Object.assign(row,work.payload);
   if(drawer.extraEditor){const extra=drawer.extraEditor.read();if(!extra.valid){showOrderDrawerError('Проверьте дополнительные позиции.');return;}row.extra_items=extra.payload;}
   const content = form.querySelector('.order-drawer-content');
   drawer.dataset.saving = 'true';
@@ -1827,6 +1843,7 @@ async function calc() {
                   <div class="editor-design-count">
                     <label for="cDesignQty">Количество дизайнов<input id="cDesignQty" type="number" min="1" max="2147483647" step="1" inputmode="numeric" value="1" aria-describedby="cDesignQtyError" disabled></label>
                     <p class="editor-field-error" id="cDesignQtyError" hidden></p>
+                    ${isOwner?'<label id="cClientDesignRow">Цена клиента за один дизайн, ₽<input id="cClientDesign" type="number" min="0" max="1000000" step="0.01" inputmode="decimal" placeholder="Цена из каталога"></label>':''}
                   </div>
                 </div>
               </div>
@@ -1834,6 +1851,7 @@ async function calc() {
           </div>
           ${extraEnabled?'<div id="cExtraItems" class="multi-items"></div>':'<p class="muted multi-disabled">Для нескольких позиций необходимо установить обновление базы Supabase.</p>'}
         </section>
+        <section class="card editor-section">${orderWorkFields('c',isOwner)}</section>
         <section class="card editor-section" aria-labelledby="editorDetails">
           <h3 id="editorDetails" class="section-title">${lineIcon(ICON.tasks)}<span>Срок и детали</span></h3>
           <div class="form">
@@ -1908,8 +1926,11 @@ async function calc() {
     const price = tierPrice(product?.price_tiers,qty,product?.sale_price);
     $('cTierHint').textContent=product?tierHint(product.price_tiers,qty,product.sale_price):'Выберите товар';
     const designIncluded = product?.design_included === true;
-    const designRate = designIncluded ? 0 : product?.design_price;
-    const missingPrice = product && (price == null || (fields.design.checked && product.design_price == null));
+    const clientDesign=$('cClientDesign');
+    const custom=clientDesign?.valueAsNumber;
+    if(clientDesign){clientDesign.disabled=designIncluded||!fields.design.checked;$('cClientDesignRow').hidden=designIncluded;}
+    const designRate = designIncluded ? 0 : (Number.isFinite(custom)?custom:product?.design_price);
+    const missingPrice = product && (price == null || (fields.design.checked && (!designIncluded&&(designRate == null||(clientDesign&&!clientDesign.validity.valid)))));
     const details = productDetails.find(p => p.id === product?.id);
     const assignee = isOwner ? fields.manager.value : me.user_id;
     const isEmployee = orderAssigneeRole(assignee)==='manager';
@@ -1919,7 +1940,10 @@ async function calc() {
     const draft={product_id:product?.id,product_name:product?.name,qty,price_per_unit:price,design_qty:designs,design_price_per_unit:designRate,design_included:designIncluded,manager_id:assignee,stage:'new',extra_items:extra.items,customer_source:extraEnabled?fields.source.value:null};
     quoteDraft = product && !missingPrice && extra.valid && fields.qty.validity.valid &&
       (!fields.design.checked || designQty.validity.valid) ? draft : null;
+    const work=getWorkPayFields('c',isOwner);
     const result=orderEconomics(draft,productDetails,costs,null,true);
+    const primary=orderLineEconomics(draft,productDetails,costs,null,true);
+    showWorkPaySummary('c',product&&work.valid&&!missingPrice&&extra.valid?{...draft,...work.payload}:null,{...result,primaryDesign:primary.designPay,defaultDesignRate:product?.design_price});
     const priceMessage = price == null
       ? 'Владелец должен указать цену за штуку в карточке товара.'
       : 'Владелец должен указать цену за дизайн в карточке товара.';
@@ -1973,6 +1997,8 @@ async function calc() {
       updateSummary();
     });
   }
+  $('cWorkPay').addEventListener('input',updateSummary);
+  $('cClientDesign')?.addEventListener('input',updateSummary);
   const updateDesign = () => {
     const enabled = fields.design.checked;
     designFields.classList.toggle('is-open', enabled);
@@ -2005,6 +2031,8 @@ async function calc() {
     }
     const product = selectedProduct();
     if (!product) return;
+    const work=getWorkPayFields('c',isOwner);
+    if(!work.valid){message.textContent='Проверьте количество раскладок и ставку дизайна.';message.hidden=false;return;}
     const extra=extraEditor?.read()||{valid:true,payload:[]};
     if(!extra.valid){message.textContent='Проверьте дополнительные позиции.';message.hidden=false;return;}
     submit.disabled = true;
@@ -2018,6 +2046,8 @@ async function calc() {
         due_date: fields.due.value || null, buyer_name: fields.buyer.value.trim(),
         buyer_link: fields.link.value.trim(), contact_id: fields.contact.value || null,
         note: fields.note.value.trim(), stage: 'new', manager_id: isOwner ? fields.manager.value : me.user_id,
+        ...work.payload,
+        ...(isOwner&&!$('cClientDesign').disabled&&$('cClientDesign').value!==''?{design_price_per_unit:$('cClientDesign').valueAsNumber}:{}),
         ...(extraEnabled?{extra_items:extra.payload,customer_source:fields.source.value}:{}),
         ...(inquiry?{website_inquiry_id:inquiry.id}:{})
       });
@@ -2788,7 +2818,7 @@ async function saveFinance() {
 /* Payroll: all balances and authorization are computed by Supabase RPCs. */
 let payrollManager = '', payrollPeriod = '';
 const payrollPending = new Map();
-const payrollKinds = {fixed:'Фиксированная оплата',order:'Вознаграждение за заказ',design:'Оплата дизайна',payment:'Выплата',adjustment:'Корректировка'};
+const payrollKinds = {fixed:'Фиксированная оплата',order:'Вознаграждение за заказ',design:'Оплата дизайна',layout:'Оплата раскладки',payment:'Выплата',adjustment:'Корректировка'};
 const payrollRPC = (name, args) => api('/rest/v1/rpc/'+name, {method:'POST',body:JSON.stringify(args)});
 async function payrollSafe(name,args) {
   try {return {data:await payrollRPC(name,args),error:null};}
@@ -2863,6 +2893,7 @@ async function payroll(){
       ${payrollMetric('Фиксированная оплата',a.month_fixed,num(a.month_fixed)?'Начислено после отчёта':money(a.fixed_amount)+' после закрытия месяца')}
       ${payrollMetric('За заказы',a.month_orders)}
       ${payrollMetric('За дизайн',a.month_design)}
+      ${payrollMetric('За раскладку',a.month_layout)}
       ${payrollMetric('Выплачено за месяц',a.month_paid)}
     </div>
     ${num(a.review_count)?`<div class="payroll-warning">Заказов с восстановленными тарифами: ${a.review_count}. Начисления по старым заказам требуют проверки владельцем.</div>`:''}
