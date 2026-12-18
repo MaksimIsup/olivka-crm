@@ -35,3 +35,8 @@
   #main .workshop-heading h2 {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
   #main .workshop-heading p {margin:0;font-size:13px}
 }
+.rework-picked {max-height:160px;overflow:auto;padding:6px 10px;background:var(--bg);border-radius:8px;margin:0 0 8px}
+.rework-picked p {margin:4px 0}
+.rework-log-entry {border-bottom:1px solid var(--line);padding:10px 0;overflow-wrap:anywhere}
+.rework-log-entry small {display:block;color:var(--muted)}
+.rework-log-entry p {margin:6px 0 0}
