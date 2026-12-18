@@ -814,6 +814,8 @@ async function home() {
       ${stat('Задач открыто', openTasks.length, 'brand', '', 'tasks')}
       ${stat('Задач просрочено', overdueTasks.length, overdueTasks.length ? 'bad' : '', '', 'tasks')}
     </div>
+    ${salesGraphPanel('homeSalesGraph')}
+    ${salesGraphPanel('homeSalesDaily')}
     <div class="grid2">
       <div class="card"><div class="ch"><h3>Обязательные платежи</h3></div>
         <div class="tbl-wrap"><table>${fixed.map(f => `<tr><td>${esc(f.name)}</td><td style="text-align:right"><b>${money(f.amount)}</b> в месяц</td></tr>`).join('') || '<tr><td class="muted">Не заданы</td></tr>'}</table></div>
@@ -826,6 +828,9 @@ async function home() {
         </div>`).join('') || '<p class="muted">Открытых заказов с датой нет</p>'}</div>
       </div>
     </div>`;
+  const graphRows=salesGraphRows(orders,products,costs,payrollEco.data);
+  mountSalesGraph('homeSalesGraph',graphRows);
+  mountSalesGraph('homeSalesDaily',graphRows,'daily');
 }
 
 // ---------- воронка ----------
@@ -2749,7 +2754,11 @@ async function saveFixed(id, value) {
 
 // ---------- финансы (владелец) ----------
 async function finance() {
-  const rows = await q('finances', 'select=*&order=date.desc');
+  const [rows,orders,products,costs,payrollEco] = await Promise.all([
+    q('finances','select=*&order=date.desc'),q('orders','select=*'),q('products','select=*'),
+    q('product_costs','select=*'),payrollSafe('olivka_payroll_order_economics',{})
+  ]);
+  if (route!=='finance') return;
   $('main').innerHTML = `<div class="ph"><div><h2>Финансы</h2><p>Доходы и расходы, которые не связаны с заказами</p></div></div>
     <div class="card"><div class="ch"><h3>Новая запись</h3></div>
       <div class="form">
@@ -2762,7 +2771,12 @@ async function finance() {
     <div class="card flush"><div class="tbl-wrap"><table>
       <thead><tr><th>Дата</th><th>Тип</th><th>Статья</th><th>Сумма</th><th></th></tr></thead>
       <tbody>${rows.map(f => `<tr><td>${esc(f.date)}</td><td><span class="pill ${f.kind === 'income' ? 'good' : 'bad'}">${f.kind === 'income' ? 'доход' : 'расход'}</span></td><td>${esc(f.category)}</td><td><b>${money(f.amount)}</b></td><td><button type="button" class="danger x" aria-label="Удалить запись" title="Удалить запись" onclick="removeRow('finances','${f.id}')">${lineIcon(ICON.erase)}</button></td></tr>`).join('') || '<tr><td colspan="5" class="empty">Записей нет</td></tr>'}</tbody>
-    </table></div></div>`;
+    </table></div></div>
+    ${salesGraphPanel('financeSalesGraph')}
+    ${salesGraphPanel('financeSalesDaily')}`;
+  const graphRows=salesGraphRows(orders,products,costs,payrollEco.data);
+  mountSalesGraph('financeSalesGraph',graphRows);
+  mountSalesGraph('financeSalesDaily',graphRows,'daily');
 }
 async function saveFinance() {
   if (!$('fCat').value.trim() || !num($('fAmt').value)) { $('fMsg').textContent = 'Заполните статью и сумму'; return; }
@@ -2946,7 +2960,9 @@ async function reports() {
       <thead><tr><th>Товар</th><th>Заказов</th><th>Штук</th><th>Сумма</th><th>Прибыль</th></tr></thead>
       <tbody>${Object.entries(byProduct).sort((a, b) => b[1].amount - a[1].amount).map(([k, v]) => `<tr><td class="ttl2">${esc(k)}</td><td>${v.n}</td><td>${v.qty}</td><td>${money(v.amount)}</td><td style="color:${v.profit < 0 ? 'var(--bad)' : 'var(--good)'}"><b>${money(v.profit)}</b></td></tr>`).join('') || '<tr><td colspan="5" class="empty">Нет данных</td></tr>'}</tbody>
     </table></div></div>
+    ${salesGraphPanel('reportSalesGraph')}
     <div id="monthlyBox"></div>`;
+  mountSalesGraph('reportSalesGraph',salesGraphRows(orders,products,costs,payrollEco.data),'daily');
   paintMonthly();
 }
 

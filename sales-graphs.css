@@ -1,0 +1,26 @@
+#main .sales-graphs {margin-bottom:14px}
+#main .sales-graphs-head {display:flex;align-items:end;justify-content:space-between;gap:12px;flex-wrap:wrap}
+#main .sales-graphs-head h3 {margin:0 0 3px}
+#main .sales-graphs-head p,#main .sales-graphs .muted {margin:0 0 8px;color:var(--muted);font-size:13px}
+#main .sales-graphs-head label {min-width:145px}
+#main .sales-legend {display:flex;flex-wrap:wrap;gap:6px 18px;font-size:13px;margin:12px 0 2px}
+#main .sales-legend span:before {content:'';display:inline-block;width:12px;height:4px;background:var(--brand);margin-right:6px;vertical-align:middle}
+#main .sales-legend span+span:before {background:var(--accent)}
+#main .sales-trend {display:block;width:100%;height:auto;max-height:270px;overflow:visible}
+#main .sales-trend text {font:13px system-ui,sans-serif;fill:var(--muted)}
+#main .sales-curve,#main .profit-curve {fill:none;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+#main .sales-curve {stroke:var(--brand)}
+#main .profit-curve {stroke:var(--accent);stroke-dasharray:6 3}
+#main .sales-point {fill:var(--brand)}
+#main .profit-point {fill:var(--accent)}
+#main .sales-days {display:flex;gap:4px;overflow-x:auto;padding:0 2px 6px;margin-top:12px;overscroll-behavior-inline:contain}
+#main .sales-days .sales-day {flex:1 0 24px;min-width:24px;min-height:110px;display:grid;grid-template-rows:1fr 18px;gap:4px;justify-items:center;align-items:end;background:transparent;padding:3px 2px;color:var(--muted);box-shadow:none;font-size:11px;border:0;border-radius:4px}
+#main .sales-day i {display:block;width:100%;height:var(--sales-height);border-radius:3px;background:var(--brand)}
+#main .sales-day[aria-pressed=true] {outline:1px solid var(--brand-d);color:var(--brand-d);background:var(--bg)}
+#main .sales-graph-total,#main .sales-graph-day {margin:6px 0 8px;line-height:1.35}
+@media(max-width:480px){#main .sales-graphs-head label{width:100%}#main .sales-graphs-head select{min-height:44px}}
+#main .sales-day-summary {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px}
+#main .sales-day-summary button {min-height:44px}
+.sales-day-orders {max-height:52vh;overflow:auto;display:grid;gap:5px}
+.sales-day-orders button {display:flex;justify-content:space-between;gap:10px;text-align:left;overflow-wrap:anywhere;white-space:normal;min-height:44px}
+.sales-day-orders button b {white-space:nowrap}
