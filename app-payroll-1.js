@@ -114,15 +114,25 @@ document.addEventListener('keydown', e => {
 });
 document.addEventListener('visibilitychange', () => { if (!document.hidden && me) {loadNotes();refreshInquiries();if(me.role==='manager' && route==='payroll')rerender();} });
 
-function copyField(id) {
+function copyField(id, normalizeLink = false) {
   const el = document.getElementById(id);
-  const text = (el && el.value || '').trim();
+  const raw = (el && el.value || '').trim();
+  const text = normalizeLink ? (orderConversationHref(raw) || raw) : raw;
   if (!text) { toast('Поле пустое', true); return; }
   const done = () => toast('Скопировано');
   const fallback = () => {
-    el.focus(); el.select(); el.setSelectionRange(0, text.length);
+    const active = document.activeElement;
+    const target = text === raw ? el : document.createElement('textarea');
+    if (target !== el) {
+      target.value = text;
+      target.readOnly = true;
+      Object.assign(target.style, {position:'fixed',left:'0',top:'0',opacity:'0',pointerEvents:'none'});
+      (el.closest('.modal') || document.body).appendChild(target);
+    }
+    target.focus(); target.select(); target.setSelectionRange(0, text.length);
     let ok = false;
     try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+    if (target !== el) { target.remove(); active?.focus({preventScroll:true}); }
     ok ? done() : toast('Не удалось скопировать', true);
   };
   if (navigator.clipboard && window.isSecureContext) {
@@ -130,6 +140,35 @@ function copyField(id) {
   } else { fallback(); }
 }
 
+function orderContactPhone(raw) {
+  const clean = String(raw ?? '').trim();
+  if (!/^\+?[\d ()-]+$/.test(clean)) return '';
+  const count = clean.replace(/\D/g, '').length;
+  return count >= 10 && count <= 15 ? clean : '';
+}
+function orderConversationHref(raw) {
+  const clean = String(raw ?? '').trim();
+  if (!clean || /[\s\\]/.test(clean) || orderContactPhone(clean)) return '';
+  const explicit = /^https?:\/\//i.test(clean);
+  if (!explicit && !/^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}(?=\/|[?#]|$)/i.test(clean)) return '';
+  try {
+    const url = new URL(explicit ? clean : 'https://' + clean);
+    return url.hostname && !url.username && !url.password ? url.href : '';
+  } catch { return ''; }
+}
+async function loadOrderBuyerContact(order) {
+  const contactPromise = order.contact_id
+    ? q('contacts', 'select=phone,link&id=eq.' + encodeURIComponent(order.contact_id)).catch(() => [])
+    : [];
+  const inquiryPromise = order.website_inquiry_id
+    ? q('website_inquiries', 'select=customer_contact&id=eq.' + encodeURIComponent(order.website_inquiry_id)).catch(() => [])
+    : [];
+  const [[contact], [inquiry]] = await Promise.all([contactPromise, inquiryPromise]);
+  return {
+    phone: [contact?.phone, order.buyer_link, inquiry?.customer_contact].map(orderContactPhone).find(Boolean) || '',
+    link: [contact?.link, inquiry?.customer_contact].find(value => orderConversationHref(value)) || ''
+  };
+}
 function toast(msg, bad) {
   document.querySelectorAll('.toast').forEach(t => t.remove());
   const t = document.createElement('div');
@@ -1063,22 +1102,22 @@ async function openOrder(id, opener) {
 
     const isOwner = me.role === 'owner';
     const productFilter = order.product_id ? 'id=eq.' + encodeURIComponent(order.product_id) : '';
-    const [products, costs, tariff, pay, catalog, extraEnabled] = await Promise.all([
+    const [products, costs, tariff, pay, catalog, extraEnabled, buyerContact] = await Promise.all([
       isOwner ? q('products', 'select=*') : [],
       isOwner ? q('product_costs', 'select=*') : [],
       !isOwner && productFilter && order.design_price_per_unit == null && order.design_included !== true
         ? q('product_list', 'select=design_price,design_included&' + productFilter)
         : [],
       isOwner ? payrollSafe('olivka_payroll_order_economics', {p_order:id}) : {data:null},
-      pricedCatalog(), supportsOrderExtras()
+      pricedCatalog(), supportsOrderExtras(), loadOrderBuyerContact(order)
     ]);
-    if (isCurrent()) renderOrderDrawer(order, isOwner, products, costs, tariff[0], returnFocus, pay.data?.[id], catalog, extraEnabled);
+    if (isCurrent()) renderOrderDrawer(order, isOwner, products, costs, tariff[0], returnFocus, pay.data?.[id], catalog, extraEnabled, buyerContact);
   } catch (error) {
     if (isCurrent()) toast('Не удалось открыть заказ. ' + error.message, true);
   }
 }
 
-function renderOrderDrawer(o, isOwner, products, costs, tariff, opener, payrollSnapshot = null, catalog=[], extraEnabled=false) {
+function renderOrderDrawer(o, isOwner, products, costs, tariff, opener, payrollSnapshot = null, catalog=[], extraEnabled=false, buyerContact={}) {
   const product = isOwner ? products.find(p=>p.id===o.product_id) : tariff;
   const designIncluded = o.design_included ?? (o.design_price_per_unit == null && product?.design_included === true);
   const designRate = designIncluded ? 0 : o.design_price_per_unit ?? product?.design_price;
@@ -1128,7 +1167,10 @@ function renderOrderDrawer(o, isOwner, products, costs, tariff, opener, payrollS
           <h3 id="orderCustomerHeading">Покупатель</h3>
           <div class="order-drawer-grid">
             <label class="copy-field">Имя или компания<span class="copy-row"><input id="mBuyer" value="${esc(o.buyer_name || '')}"><button type="button" class="copy-btn" title="Скопировать" aria-label="Скопировать покупателя" onclick="copyField('mBuyer')">${lineIcon(ICON.copy)}</button></span></label>
-            <label class="copy-field">Ссылка на переписку<span class="copy-row"><input id="mLink" value="${esc(o.buyer_link || '')}" placeholder="t.me/…, vk.com/…" spellcheck="false" autocapitalize="off" autocorrect="off"><button type="button" class="copy-btn" title="Скопировать" aria-label="Скопировать ссылку" onclick="copyField('mLink')">${lineIcon(ICON.copy)}</button></span></label>
+            <label class="copy-field"><span id="mBuyerLinkLabel">Ссылка на переписку</span><span class="copy-row"><input id="mLink" value="${esc(o.buyer_link || '')}" placeholder="t.me/…, vk.com/…" spellcheck="false" autocapitalize="off" autocorrect="off"><button type="button" class="copy-btn" title="Скопировать" id="mBuyerLinkCopy" aria-label="Скопировать ссылку" onclick="copyField('mLink', true)">${lineIcon(ICON.copy)}</button></span></label>
+            ${buyerContact.phone ? '<label class="copy-field">Телефон<span class="copy-row"><input id="mBuyerPhone" value="'+esc(buyerContact.phone)+'" readonly><button type="button" class="copy-btn" title="Скопировать" aria-label="Скопировать телефон" onclick="copyField(\'mBuyerPhone\')">'+lineIcon(ICON.copy)+'</button></span></label>' : ''}
+            ${buyerContact.link ? '<label id="mLinkedBuyerLinkRow" class="copy-field" hidden>Ссылка из контакта<span class="copy-row"><input id="mLinkedBuyerLink" value="'+esc(buyerContact.link)+'" readonly><button type="button" class="copy-btn" title="Скопировать" aria-label="Скопировать ссылку контакта" onclick="copyField(\'mLinkedBuyerLink\', true)">'+lineIcon(ICON.copy)+'</button></span></label>' : ''}
+            <a id="mOpenBuyerLink" class="order-drawer-wide order-buyer-open" target="_blank" rel="noopener noreferrer" hidden>${lineIcon(ICON.external)}<span>Открыть переписку</span></a>
           </div>
         </section>
         <section class="order-drawer-section" aria-labelledby="orderDetailsHeading">
@@ -1178,6 +1220,24 @@ function renderOrderDrawer(o, isOwner, products, costs, tariff, opener, payrollS
   drawer.order = o;
 
   const form = $('orderDrawerForm');
+  const linkField = $('mLink');
+  const openBuyerLink = $('mOpenBuyerLink');
+  const linkedBuyerLinkRow = $('mLinkedBuyerLinkRow');
+  const syncBuyerLink = () => {
+    const typed = linkField.value.trim();
+    const isPhone = Boolean(orderContactPhone(typed));
+    $('mBuyerLinkLabel').textContent = isPhone ? 'Телефон в заказе' : 'Ссылка на переписку';
+    $('mBuyerLinkCopy').setAttribute('aria-label', isPhone ? 'Скопировать телефон из заказа' : 'Скопировать ссылку');
+    const ownHref = orderConversationHref(typed);
+    const linkedHref = (!typed || orderContactPhone(typed)) ? orderConversationHref(buyerContact.link) : '';
+    const href = ownHref || linkedHref;
+    openBuyerLink.hidden = !href;
+    if (href) openBuyerLink.href = href;
+    else openBuyerLink.removeAttribute('href');
+    if (linkedBuyerLinkRow) linkedBuyerLinkRow.hidden = !linkedHref;
+  };
+  linkField.addEventListener('input', syncBuyerLink);
+  syncBuyerLink();
   const toggle = $('mDesign');
   const qtyField = $('mQty');
   const designQtyField = $('mDesignQty');
@@ -1838,10 +1898,11 @@ function orderRow(order, highlightId) {
   const count = orderQuantity(order);
   const designs = orderDesignQuantity(order);
   const id = esc(order.id);
+  const contactUrl = orderConversationHref(order.buyer_link);
   return `<tr class="order-record${order.id === highlightId ? ' order-record-new' : ''}" data-order-row="${id}">
     <td class="order-number"><button type="button" id="order-${id}" data-order-id="${id}" class="order-number-button" aria-label="Открыть заказ ${orderNo(order)}">${orderNo(order)}</button>${orderCreatedBadge(order)}</td>
     <td class="order-person"><div class="order-person-name"><strong>${esc(order.buyer_name || 'Клиент не указан')}</strong>
-      ${order.buyer_link ? `<a href="${esc(linkHref(order.buyer_link))}" class="order-contact-link" target="_blank" rel="noopener" aria-label="Переписка с клиентом" title="Переписка с клиентом">${lineIcon(ICON.external)}</a>` : ''}
+      ${contactUrl ? `<a href="${esc(contactUrl)}" class="order-contact-link" target="_blank" rel="noopener noreferrer" aria-label="Переписка с клиентом" title="Переписка с клиентом">${lineIcon(ICON.external)}</a>` : ''}
       </div>${ownerName && ownerName !== '—' ? `<small>${esc(ownerName)}</small>` : ''}</td>
     <td class="order-item"><span>${esc(orderTitle(order))}</span><small>${count} шт.${designs ? ' · Дизайн ' + designs : ''}</small></td>
     <td class="order-due${deadline.tone ? ' order-due-' + deadline.tone : ''}"><span>${esc(deadline.date)}</span>${deadline.label ? `<small>${esc(deadline.label)}</small>` : ''}</td>
@@ -2089,16 +2150,27 @@ async function openContact(id) {
   openModal(`
     <div class="ch"><b style="font-size:17px">${esc(c.name)}</b><button class="ghost sm" onclick="closeModal()">${lineIcon(ICON.close)}<span>Закрыть</span></button></div>
     <div class="form">
-      <label>Имя<input id="cName" value="${esc(c.name)}"></label>
+      <label class="copy-field">Имя<span class="copy-row"><input id="cName" value="${esc(c.name)}"><button type="button" class="copy-btn" aria-label="Скопировать покупателя" title="Скопировать" onclick="copyField('cName')">${lineIcon(ICON.copy)}</button></span></label>
       <label>Компания<input id="cCompany" value="${esc(c.companies && c.companies.name || '')}" placeholder="для B2B"></label>
       <label>Сегмент<select id="cSegM">${SEG.map(s => `<option${s === c.segment ? ' selected' : ''}>${s}</option>`).join('')}</select></label>
-      <label>Телефон<input id="cPhone" value="${esc(c.phone || '')}"></label>
+      <label class="copy-field">Телефон<span class="copy-row"><input id="cPhone" value="${esc(c.phone || '')}"><button type="button" class="copy-btn" aria-label="Скопировать телефон" title="Скопировать" onclick="copyField('cPhone')">${lineIcon(ICON.copy)}</button></span></label>
       <label>Почта<input id="cEmail" value="${esc(c.email || '')}"></label>
-      <label style="grid-column:1/-1">Ссылка<input id="cLinkM" value="${esc(c.link || '')}"></label>
+      <label class="copy-field" style="grid-column:1/-1">Ссылка<span class="copy-row"><input id="cLinkM" value="${esc(c.link || '')}"><button type="button" class="copy-btn" aria-label="Скопировать ссылку" title="Скопировать" onclick="copyField('cLinkM', true)">${lineIcon(ICON.copy)}</button></span></label>
+      <a id="openContactProfile" class="order-buyer-open" target="_blank" rel="noopener noreferrer" hidden>${lineIcon(ICON.external)}<span>Открыть переписку</span></a>
     </div>
     <h3 style="margin:18px 0 8px">Заказы клиента (${linked.length})</h3>
     <div class="tbl-wrap"><table>${linked.map(o => `<tr style="cursor:pointer" onclick="closeModal();openOrder('${o.id}')"><td><span class="pill brand">${orderNo(o)}</span></td><td>${esc(orderTitle(o))} × ${orderQuantity(o)}</td><td><b>${money(orderSum(o))}</b></td><td>${stageBadge(o.stage)}</td></tr>`).join('') || '<tr><td class="muted">Заказов пока нет</td></tr>'}</table></div>
     <div class="row-end"><button onclick="saveContactCard('${c.id}')">${lineIcon(ICON.check)}<span>Сохранить</span></button></div>`);
+  const field = $('cLinkM');
+  const link = $('openContactProfile');
+  const syncProfileLink = () => {
+    const href = orderConversationHref(field.value);
+    link.hidden = !href;
+    if (href) link.href = href;
+    else link.removeAttribute('href');
+  };
+  field.addEventListener('input', syncProfileLink);
+  syncProfileLink();
 }
 async function saveContactCard(id) {
   const name = $('cName').value.trim();

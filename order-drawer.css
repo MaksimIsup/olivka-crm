@@ -280,3 +280,8 @@ body.order-drawer-open {
     animation: none;
   }
 }
+
+/* Contact shortcuts remain separate from the editable order fields. */
+.order-buyer-open { display: inline-flex; gap: 6px; align-items: center; min-height: 36px; width: fit-content; }
+.order-buyer-open[hidden], #mLinkedBuyerLinkRow[hidden] { display: none !important; }
+.order-buyer-open:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
