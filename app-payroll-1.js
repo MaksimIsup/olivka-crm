@@ -827,6 +827,10 @@ const boardStageShort = { new: 'Новые', layout: 'Макет', approval: 'С
 const pendingStageUpdates = new Set();
 let boardStage = null;
 let draggedBoardOrder = null;
+const pickedBoardOrders = new Set();
+let boardPicking = false;
+let boardBatchBusy = false;
+let boardBatchMessage = '';
 
 async function funnel() {
   const [orders, contacts] = await Promise.all([
@@ -848,6 +852,15 @@ async function funnel() {
         <button type="button" class="${funnelMine ? 'on' : ''}" aria-pressed="${funnelMine}" data-funnel-mine="true">Мои</button>
       </div>
     </div>
+    <div class="board-batch" id="boardBatch">
+      <button type="button" class="ghost" id="boardBatchToggle" aria-pressed="false">Выбрать заказы</button>
+      <fieldset id="boardBatchControls" hidden>
+        <span id="boardBatchCount" aria-live="polite"></span>
+        <label><span>Перенести в</span><select id="boardBatchStage"><option value="">Выбери этап</option>${ALL_STAGES.map(([key,label])=>`<option value="${key}">${label}</option>`).join('')}</select></label>
+        <button type="button" id="boardBatchMove">Перенести</button>
+      </fieldset>
+      <p id="boardBatchStatus" role="status" aria-live="polite"></p>
+    </div>
     <div id="board" class="production-board"></div>`;
 
   paintInquiryCounts();loadInquiryCount();
@@ -865,6 +878,16 @@ async function funnel() {
     });
     paintBoard({ selectMatchingStage: true });
   }));
+  $('boardBatchToggle').addEventListener('click', () => {
+    if (boardBatchBusy) return;
+    boardPicking = !boardPicking;
+    pickedBoardOrders.clear();
+    boardBatchMessage = '';
+    $('boardBatchStage').value = '';
+    paintBoard();
+  });
+  $('boardBatchStage').addEventListener('change', syncBoardBatch);
+  $('boardBatchMove').addEventListener('click', () => moveBoardBatch([...pickedBoardOrders], $('boardBatchStage').value));
   bindBoard($('board'));
   paintBoard();
 }
@@ -908,6 +931,7 @@ function boardCardHtml(order) {
   const dateText = order.due_date ? date : '';
   const deadlineLabel = label && label !== dateText ? label : '';
   return `<article class="board-order-card" id="board-order-${esc(order.id)}" data-board-order="${esc(order.id)}" draggable="true"${pendingStageUpdates.has(order.id) ? ' aria-busy="true"' : ''}>
+    ${boardPicking ? `<label class="board-batch-pick"><input type="checkbox" data-board-pick aria-label="Выбрать заказ ${esc(number)}"${pickedBoardOrders.has(order.id) ? ' checked' : ''}${boardBatchBusy ? ' disabled' : ''}> Выбрать</label>` : ''}
     <button class="board-order-open" id="board-open-${esc(order.id)}" type="button" data-open-board-order>
       <span class="board-visually-hidden">Открыть заказ</span>
       <span class="board-card-top"><span class="board-number">${esc(number)}</span>
@@ -965,6 +989,14 @@ function bindBoard(board) {
     if (opener) openOrder(opener.closest('[data-board-order]').dataset.boardOrder, opener);
   });
   board.addEventListener('change', event => {
+    if (event.target.matches('[data-board-pick]')) {
+      const id = event.target.closest('[data-board-order]').dataset.boardOrder;
+      if (event.target.checked) pickedBoardOrders.add(id);
+      else pickedBoardOrders.delete(id);
+      boardBatchMessage = '';
+      syncBoardBatch();
+      return;
+    }
     if (!event.target.matches('[data-board-status]')) return;
     setStage(event.target.closest('[data-board-order]').dataset.boardOrder, event.target.value);
   });
@@ -978,7 +1010,7 @@ function bindBoard(board) {
 
   board.addEventListener('dragstart', event => {
     const card = event.target.closest('[data-board-order]');
-    if (!card || pendingStageUpdates.has(card.dataset.boardOrder)) {
+    if (!card || boardBatchBusy || event.target.closest?.('[data-board-pick]') || pendingStageUpdates.has(card.dataset.boardOrder)) {
       event.preventDefault();
       return;
     }
@@ -1005,7 +1037,8 @@ function bindBoard(board) {
     event.preventDefault();
     const id = draggedBoardOrder;
     clearDrag();
-    setStage(id, stage);
+    if (boardPicking && pickedBoardOrders.has(id)) moveBoardBatch([...pickedBoardOrders], stage);
+    else setStage(id, stage);
   });
 }
 
@@ -1033,15 +1066,112 @@ function animateBoardMove(board, before) {
   ));
 }
 
+const LAYOUT_RULE_START = "2026-12-18T21:21:00Z"; // Set to the actual rollout instant (ISO UTC) in the release build.
+const LAYOUT_REQUIRED_STAGES = new Set(['print','printing','fill','ship']);
+async function layoutStageBlock(order, target) {
+  if (!order || order.stage === target || !LAYOUT_REQUIRED_STAGES.has(target)) return '';
+  const start = Date.parse(LAYOUT_RULE_START);
+  const created = Date.parse(order.created_at);
+  if (!Number.isFinite(start) || !Number.isFinite(created) || created < start) return '';
+  try {
+    const files = await listOrderLayouts(order.id);
+    if (files.some(file => Number(file.metadata?.size) > 0)) return '';
+    return 'Перед переходом в «' + stageName(target) + '» загрузите непустой макет через «Макеты заказа».';
+  } catch {
+    return 'Не удалось проверить макет. Этап не изменён; попробуйте снова.';
+  }
+}
+
+function syncBoardBatch() {
+  const panel = $('boardBatch');
+  if (route !== 'funnel' || !panel) return;
+  const toggle = $('boardBatchToggle');
+  toggle.textContent = boardPicking ? 'Снять выбор' : 'Выбрать заказы';
+  toggle.setAttribute('aria-pressed', String(boardPicking));
+  toggle.disabled = boardBatchBusy;
+  const controls = $('boardBatchControls');
+  controls.hidden = !boardPicking;
+  controls.disabled = boardBatchBusy;
+  $('boardBatchCount').textContent = 'Выбрано: ' + pickedBoardOrders.size;
+  $('boardBatchMove').disabled = !pickedBoardOrders.size || !Object.hasOwn(SL, $('boardBatchStage').value);
+  $('boardBatchStatus').textContent = boardBatchMessage;
+}
+
+async function moveBoardBatch(ids, stage) {
+  if (boardBatchBusy || !ids.length || !Object.hasOwn(SL, stage)) return;
+  const selected = ids.map(id => orderCache.find(order => order.id === id));
+  if (selected.some(order => !order || pendingStageUpdates.has(order.id))) {
+    boardBatchMessage = 'Не удалось проверить все выбранные заказы. Попробуйте обновить воронку.';
+    syncBoardBatch();
+    return;
+  }
+  const moving = selected.filter(order => order.stage !== stage);
+  if (!moving.length) {
+    boardBatchMessage = 'Все выбранные заказы уже на этом этапе.';
+    syncBoardBatch();
+    return;
+  }
+  boardBatchBusy = true;
+  moving.forEach(order => pendingStageUpdates.add(order.id));
+  boardBatchMessage = 'Проверяем заказы…';
+  paintBoard();
+  try {
+    // Preflight every selected order before requesting any production change.
+    const blocked = [];
+    for (const order of moving) {
+      const reason = await layoutStageBlock(order, stage);
+      if (reason) blocked.push({order,reason});
+    }
+    if (blocked.length) {
+      boardBatchMessage = 'Ничего не перенесено. ' + orderNo(blocked[0].order) + ': ' + blocked[0].reason
+        + (blocked.length > 1 ? ' Всего не прошли проверку: ' + blocked.length + '.' : '');
+      return;
+    }
+    boardBatchMessage = 'Переносим заказы…';
+    syncBoardBatch();
+    let moved = 0;
+    for (const order of moving) {
+      try {
+        const params = new URLSearchParams({id:'eq.'+order.id,stage:'eq.'+order.stage,select:'id,stage'});
+        const saved = await api('/rest/v1/orders?' + params, {
+          method:'PATCH', headers:{Prefer:'return=representation'}, body:JSON.stringify({stage})
+        });
+        if (!Array.isArray(saved) || !saved.some(row => row.id === order.id && row.stage === stage)) continue;
+        order.stage = stage;
+        pickedBoardOrders.delete(order.id);
+        moved++;
+      } catch { /* Leave this order selected so the user can refresh or retry. */ }
+    }
+    for (const order of selected) if (order.stage === stage) pickedBoardOrders.delete(order.id);
+    const failed = moving.length - moved;
+    boardBatchMessage = failed
+      ? 'Подтверждён перенос: ' + moved + ' из ' + moving.length + '. Остальные не подтверждены. Обновите список перед повтором.'
+      : 'Перенесено: ' + moved + ' · ' + stageName(stage) + '.';
+    if (!failed && route === 'funnel' && matchMedia(BOARD_COMPACT).matches) boardStage = stage;
+  } finally {
+    boardBatchBusy = false;
+    moving.forEach(order => pendingStageUpdates.delete(order.id));
+    paintBoard();
+    paintOrders();
+  }
+}
+
 async function setStage(id, stage) {
   const order = orderCache.find(row => row.id === id);
   if (!order || order.stage === stage || !Object.hasOwn(SL, stage)) return;
   if (pendingStageUpdates.has(id)) { paintBoard(); return; }
   const previous = order.stage;
   pendingStageUpdates.add(id);
-  order.stage = stage;
-  paintBoard({ animate: true });
   try {
+    const blocked = await layoutStageBlock(order, stage);
+    if (blocked) {
+      paintBoard();
+      paintOrders(id);
+      toast(blocked, true);
+      return;
+    }
+    order.stage = stage;
+    paintBoard({ animate: true });
     const updated = await upd('orders', id, { stage });
     if (Array.isArray(updated) && !updated.length) throw new Error('Проверьте доступ к заказу');
     if (route === 'funnel' && matchMedia(BOARD_COMPACT).matches && boardStage !== stage) {
@@ -1069,6 +1199,7 @@ function paintBoard({ animate = false, selectMatchingStage = false } = {}) {
     const before = animate && !matchMedia('(prefers-reduced-motion: reduce)').matches ? boardCardPositions(board) : null;
     const horizontalScroll = board.querySelector('.board-columns')?.scrollLeft || 0;
     board.innerHTML = boardHtml(orders);
+    syncBoardBatch();
     const columns = board.querySelector('.board-columns');
     if (columns) columns.scrollLeft = horizontalScroll;
     syncOliveSelects();
@@ -1364,6 +1495,11 @@ async function saveOrderCard(id, catalogDesignRate) {
   submit.querySelector('span').textContent = 'Сохраняем…';
   $('mOrderError').hidden = true;
   try {
+    const blocked = await layoutStageBlock(drawer.order, row.stage);
+    if (blocked) {
+      if ($('modalBg') === drawer) showOrderDrawerError(blocked);
+      return;
+    }
     const rows = await upd('orders', id, row);
     if (rows?.[0]?.id !== id) throw new Error('Проверьте права на заказ и обновите список.');
     const cached = orderCache.find(order => order.id === id);
