@@ -57,7 +57,6 @@ function showReworkConfirmation() {
       });
       if(confirmed!==ids.length) throw Error('Сервер не подтвердил операцию.');
       for(const row of orders){row.stage='print';pickedBoardOrders.delete(row.id);}
-      if(route==='production' && workshopStage){workshopStage='print';$('workshopStage').value='print';}
       if(route==='funnel' && matchMedia(BOARD_COMPACT).matches)boardStage='print';
       boardBatchMessage='Возвращено в «Разложен»: '+confirmed+'.';
       closeModal({force:true});
