@@ -4,18 +4,17 @@ const KEY = C.supabaseKey, SB = C.supabaseUrl;
 const SESSION_KEY = 'olivkaCrm2Session';
 const STAGES = [
   ['new', 'Новый заказ', '#577d9c'],
-  ['layout', 'Подготовка макета', '#a3752e'],
   ['approval', 'Согласование макета', '#557d9c'],
-  ['revisions', 'Правки', '#bb7548'],
   ['print', 'Разложен', '#795ba6'],
   ['printing', 'Печать', '#367c81'],
   ['fill', 'Заливка', '#a95478'],
-  ['ship', 'Отправка', '#4e8156']
+  ['ship', 'Отправлен', '#4e8156'],
+  ['completed', 'Завершён', '#367758']
 ];
 const ALL_STAGES = [...STAGES, ['cancelled', 'Отменён', '#777f71']];
 const SC = Object.fromEntries(ALL_STAGES.map(s => [s[0], s[2]]));
 const SL = Object.fromEntries(ALL_STAGES.map(s => [s[0], s[1]]));
-const DONE = 'ship';
+const DONE = 'completed';
 const SEG = ['B2C', 'B2B'];
 
 const ICON = {
@@ -152,6 +151,7 @@ function orderContactPhone(raw) {
 function orderConversationHref(raw) {
   const clean = String(raw ?? '').trim();
   if (!clean || /[\s\\]/.test(clean) || orderContactPhone(clean)) return '';
+  if (/^@[a-zA-Z0-9_]{3,32}$/.test(clean)) return 'https://t.me/'+clean.slice(1);
   const explicit = /^https?:\/\//i.test(clean);
   if (!explicit && !/^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}(?=\/|[?#]|$)/i.test(clean)) return '';
   try {
@@ -168,7 +168,7 @@ async function loadOrderBuyerContact(order) {
     : [];
   const [[contact], [inquiry]] = await Promise.all([contactPromise, inquiryPromise]);
   return {
-    phone: [contact?.phone, order.buyer_link, inquiry?.customer_contact].map(orderContactPhone).find(Boolean) || '',
+    phone: [order.buyer_phone, contact?.phone, order.buyer_link, inquiry?.customer_contact].map(orderContactPhone).find(Boolean) || '',
     link: [contact?.link, inquiry?.customer_contact].find(value => orderConversationHref(value)) || ''
   };
 }
@@ -648,9 +648,10 @@ function orderAssigneeRole(id) {
 function orderLineEconomics(o, products, costs, snapshot = null, preview = false, includeDelivery = true) {
   const product = products.find(x => x.id === o.product_id);
   const e = calcOrder(product, num(o.qty), num(o.price_per_unit), costs, designSum(o), includeDelivery);
-  const role = orderAssigneeRole(o.manager_id);
-  const eligible = o.stage !== 'cancelled' && Boolean(o.manager_id) &&
-    (role === 'manager' || (role == null && snapshot?.manager === o.manager_id));
+  const recipient=workPayRecipient(o);
+  const role = orderAssigneeRole(recipient);
+  const eligible = o.stage !== 'cancelled' && Boolean(recipient) &&
+    (role === 'manager' || (role == null && snapshot?.manager === recipient));
   const round = v => Math.round((v + Number.EPSILON) * 100) / 100;
   let fee = 0, designPay = 0;
   if (eligible) {
@@ -662,9 +663,7 @@ function orderLineEconomics(o, products, costs, snapshot = null, preview = false
       const feeType = snapshot?.fee_type ?? (sourceRates?'percent':product?.manager_fee_type);
       const feeRate = num(snapshot?.fee_rate ?? (sourceRates?(o.customer_source==='found'?product.manager_found_percent:product.manager_inbound_percent):product?.manager_fee_value));
       fee = round(feeType === 'percent' ? e.amount * feeRate / 100 : num(o.qty) * feeRate);
-      const designRate = o.design_included
-        ? (snapshot?.design_rate ?? product?.design_price)
-        : (o.design_price_per_unit ?? snapshot?.design_rate ?? product?.design_price);
+      const designRate = snapshot?.design_rate ?? product?.design_price ?? o.design_price_per_unit;
       designPay = round(num(o.design_qty) * num(designRate));
     }
   }
@@ -678,7 +677,7 @@ const stageName = k => SL[k] || k;
 const orderNo = o => (o.order_no != null ? '№ ' + o.order_no : '№ —');
 const designSum = o => o.design_included ? 0 : num(o.design_qty) * num(o.design_price_per_unit);
 const orderExtras = o => Array.isArray(o.extra_items) ? o.extra_items : [];
-const orderLines = o => [o,...orderExtras(o).map(x=>({...x,manager_id:o.manager_id,stage:o.stage,customer_source:o.customer_source}))];
+const orderLines = o => [o,...orderExtras(o).map(x=>({...x,manager_id:o.manager_id,work_pay_recipient:o.work_pay_recipient,stage:o.stage,customer_source:o.customer_source}))];
 const lineSum = o => num(o.qty)*num(o.price_per_unit)+designSum(o);
 const orderSum = o => orderLines(o).reduce((v,x)=>v+lineSum(x),0);
 const orderQuantity = o => orderLines(o).reduce((v,x)=>v+num(x.qty),0);
@@ -1149,13 +1148,9 @@ function animateBoardMove(board, before) {
   ));
 }
 
-const LAYOUT_RULE_START = "2026-12-18T21:21:00Z"; // Set to the actual rollout instant (ISO UTC) in the release build.
-const LAYOUT_REQUIRED_STAGES = new Set(['print','printing','fill','ship']);
+const LAYOUT_REQUIRED_STAGES = new Set(['print','printing','fill','ship','completed']);
 async function layoutStageBlock(order, target) {
   if (!order || order.stage === target || !LAYOUT_REQUIRED_STAGES.has(target)) return '';
-  const start = Date.parse(LAYOUT_RULE_START);
-  const created = Date.parse(order.created_at);
-  if (!Number.isFinite(start) || !Number.isFinite(created) || created < start) return '';
   try {
     const files = await listOrderLayouts(order.id);
     if (files.some(file => Number(file.metadata?.size) > 0)) return '';
@@ -1347,7 +1342,6 @@ function renderOrderDrawer(o, isOwner, products, costs, tariff, opener, payrollS
   const neighborButton = (id, order, label, icon) =>
     `<button id="${id}" type="button" class="ghost order-drawer-icon" ${order ? '' : 'disabled'}
       aria-label="${label}${order ? ' ' + esc(orderNo(order)) : ''}" title="${label}">${icon}</button>`;
-  const missingManager = !teamCache.some(member => member.user_id === o.manager_id);
   const missingStage = !ALL_STAGES.some(([key]) => key === o.stage);
   const drawer = openModal(`
     <form id="orderDrawerForm" class="order-drawer-form">
@@ -1377,10 +1371,6 @@ function renderOrderDrawer(o, isOwner, products, costs, tariff, opener, payrollS
               ${ALL_STAGES.map(([key, label]) => `<option value="${key}"${key === o.stage ? ' selected' : ''}>${label}</option>`).join('')}
             </select></label>
             <label>Срок сдачи<input id="mDue" type="date" value="${esc(o.due_date || '')}"></label>
-            <label class="order-drawer-wide">Ответственный<select id="mManager" ${isOwner ? '' : 'disabled'}>
-              ${missingManager ? `<option value="${esc(o.manager_id || '')}" selected>Не назначен</option>` : ''}
-              ${teamCache.map(member => `<option value="${esc(member.user_id)}"${member.user_id === o.manager_id ? ' selected' : ''}>${esc(member.full_name)}${member.role==='owner'?' (владелец)':''}</option>`).join('')}
-            </select></label>
             ${extraEnabled?`<label class="order-drawer-wide">Источник клиента<input value="${esc(sourceLabel(o.customer_source))}" readonly></label>`:''}
           </div>
         </section>
@@ -1490,12 +1480,12 @@ function renderOrderDrawer(o, isOwner, products, costs, tariff, opener, payrollS
     $('mTierPrice').value=unitPrice??'';$('mTierHint').textContent=tierHint(o.price_tier_snapshot,qtyField.valueAsNumber,o.price_per_unit);
     const work=getWorkPayFields('m',isOwner);
     const updated = { ...o, ...work.payload, manager_design_rate_input:payrollSnapshot?.manager_design_override, layout_preview_rate:work.previewRate, qty: qtyField.valueAsNumber, price_per_unit:unitPrice,design_qty: designQty, design_price_per_unit: rate, design_included: designIncluded,extra_items:extras.items };
-    const valid = extras.valid && qtyField.validity.valid && designQtyField.validity.valid &&
+    const valid = work.valid && extras.valid && qtyField.validity.valid && designQtyField.validity.valid &&
       (!toggle.checked || (rate != null && !Number.isNaN(rate) && (!priceField || priceField.validity.valid)));
     quoteDraft = valid ? updated : null;
     $('mOrderTotal').textContent = valid ? money(orderSum(updated)) : '—';
     if (eco && valid) {
-      const draft = {...updated, stage:stageField.value, manager_id:$('mManager')?.value || null};
+      const draft = {...updated, stage:stageField.value};
       const current = orderEconomics(draft, products, costs, payrollSnapshot, true);
       const primary = orderLineEconomics(draft,products,costs,orderLineSnapshot(payrollSnapshot,draft,0),true);
       showWorkPaySummary('m',draft,{...current,primaryDesign:primary.designPay,defaultDesignRate:payrollSnapshot?.design_rate ?? product?.design_price});
@@ -1518,7 +1508,6 @@ function renderOrderDrawer(o, isOwner, products, costs, tariff, opener, payrollS
   updateSummary();
   for (const field of [qtyField, designQtyField, priceField]) field?.addEventListener('input', updateTotal);
   stageField.addEventListener('change', () => {updateSummary();updateTotal();});
-  $('mManager')?.addEventListener('change',updateTotal);
   dueField.addEventListener('input', updateSummary);
   $('mWorkPay').addEventListener('input',updateTotal);
 
@@ -1591,11 +1580,10 @@ async function saveOrderCard(id, catalogDesignRate) {
     note: $('mNote').value.trim()
   };
   if (me.role === 'owner') {
-    row.manager_id = $('mManager').value || null;
     if (design && designPrice) row.design_price_per_unit = designPrice.valueAsNumber;
   }
   const work=getWorkPayFields('m',me.role==='owner');
-  if(!work.valid){showOrderDrawerError('Проверьте количество раскладок и ставку дизайна.');return;}
+  if(!work.valid){showOrderDrawerError(work.error||'Проверьте количество раскладок.');return;}
   if(me.role==='owner' && design && designPrice && Number(drawer.order.design_price_per_unit)!==designPrice.valueAsNumber &&
       !Object.hasOwn(work.payload,'pay_design'))work.payload.pay_design=$('mPayDesign').checked;
   Object.assign(row,work.payload);
@@ -1789,7 +1777,7 @@ async function calc() {
   const isOwner = me.role === 'owner';
   const [products, contacts, productDetails, costs, extraEnabled, inquiryRows] = await Promise.all([
     pricedCatalog(),
-    q('contacts', 'select=id,name,link&order=name'),
+    q('contacts', 'select=id,name,link,phone&order=name'),
     isOwner ? q('products', 'select=*') : [],
     isOwner ? q('product_costs', 'select=*') : [],supportsOrderExtras(),
     inquiryId?q('website_inquiries','select=id,status,customer_name,customer_contact,message,product_id,product_name,quantity,estimate&id=eq.'+inquiryId):[]
@@ -1800,7 +1788,6 @@ async function calc() {
     $('main').innerHTML='<div class="card"><h2>Заявка недоступна для оформления</h2><p>Она уже оформлена, закрыта или не найдена.</p><a href="#inquiries">К заявкам</a></div>';
     return;
   }
-  const availableAssignees = isOwner ? [{user_id:me.user_id,full_name:me.full_name,role:me.role},...teamCache.filter(t=>t.user_id!==me.user_id && ['owner','manager'].includes(t.role))] : [];
   const contactPicker = orderEditorPicker({
     id: 'cContact', name: 'contact', label: 'Контакт из базы', action: 'Найти контакт',
     placeholder: 'Ввести данные вручную',
@@ -1826,6 +1813,7 @@ async function calc() {
               <label for="cBuyer"><span class="field-caption">Имя или компания <span class="required-mark" aria-hidden="true"></span></span><input id="cBuyer" name="buyer" required placeholder="Как обращаться к клиенту" aria-describedby="cBuyerError"></label>
               <p class="editor-field-error" id="cBuyerError" hidden></p>
             </div>
+            <label>Телефон<input type="tel" name="buyerPhone" autocomplete="tel" placeholder="+7 …"></label>
             <label>Ссылка на переписку<input name="link" inputmode="url" autocomplete="off" placeholder="t.me/… или vk.com/…"></label>
           </div>
         </section>
@@ -1860,14 +1848,12 @@ async function calc() {
               <label>Дата сдачи<input id="cDue" name="due" type="date" aria-describedby="cDueHint cDueError"><small id="cDueHint">Можно указать после согласования с клиентом.</small></label>
               <p class="editor-field-error" id="cDueError" hidden></p>
             </div>
-            ${isOwner ? `<label class="order-wide">Ответственный сотрудник<select id="cManager" name="manager">${availableAssignees.map(t=>`<option value="${esc(t.user_id)}">${esc(t.full_name)}${t.role==='owner'?' (владелец)':''}</option>`).join('')}</select></label>` : ''}
             ${extraEnabled?'<label class="order-wide">Источник клиента<select id="cSource" name="source"><option value="inbound">Входящий / старый клиент</option><option value="found">Самостоятельно найденный клиент</option></select></label>':''}
             <label class="order-wide">Внутренний комментарий<textarea name="note" rows="3" placeholder="Размер, материал и договорённости по заказу"></textarea></label>
           </div>
         </section>
       </div>
       <aside class="card order-summary editor-summary" id="preview" aria-label="Сводка заказа">
-        <p class="editor-assignee"><span>Ответственный сотрудник</span><b id="cAssigneeName">${esc(me.full_name)}</b></p>
         ${isOwner ? '<details class="editor-financials"><summary>Расчёт заказа</summary><div id="cSummaryLines"></div></details>' : ''}
         <div class="editor-submitbar">
           <div class="editor-submitrow">
@@ -1890,7 +1876,8 @@ async function calc() {
     help.textContent='Проверьте контакт, тираж и срок перед сохранением.'+(inquiry.estimate==null?'':' Оценка на сайте: '+money(inquiry.estimate)+'.');
     heading.querySelector('div').append(help);
     fields.buyer.value=inquiry.customer_name;
-    fields.link.value=inquiryContactLink(inquiry.customer_contact);
+    fields.buyerPhone.value=orderContactPhone(inquiry.customer_contact);
+    fields.link.value=fields.buyerPhone.value?'':inquiryContactLink(inquiry.customer_contact);
     const info=['Заявка с сайта','Контакт: '+inquiry.customer_contact];
     if(inquiry.product_name)info.push(inquiry.product_name+' × '+inquiry.quantity+(inquiry.estimate==null?'':' · по калькулятору '+money(inquiry.estimate)));
     if(inquiry.message)info.push(inquiry.message);
@@ -1933,18 +1920,18 @@ async function calc() {
     const designRate = designIncluded ? 0 : (Number.isFinite(custom)?custom:product?.design_price);
     const missingPrice = product && (price == null || (fields.design.checked && (!designIncluded&&(designRate == null||(clientDesign&&!clientDesign.validity.valid)))));
     const details = productDetails.find(p => p.id === product?.id);
-    const assignee = isOwner ? fields.manager.value : me.user_id;
-    const isEmployee = orderAssigneeRole(assignee)==='manager';
-    const assigneeName = $('cAssigneeName');
-    if(assigneeName)assigneeName.textContent=availableAssignees.find(t=>t.user_id===assignee)?.full_name||me.full_name;
     const extra=extraEditor?.read()||{items:[],valid:true};
-    const draft={product_id:product?.id,product_name:product?.name,qty,price_per_unit:price,design_qty:designs,design_price_per_unit:designRate,design_included:designIncluded,manager_id:assignee,stage:'new',extra_items:extra.items,customer_source:extraEnabled?fields.source.value:null};
+    const draft={product_id:product?.id,product_name:product?.name,qty,price_per_unit:price,design_qty:designs,design_price_per_unit:designRate,design_included:designIncluded,manager_id:me.user_id,stage:'new',extra_items:extra.items,customer_source:extraEnabled?fields.source.value:null};
     quoteDraft = product && !missingPrice && extra.valid && fields.qty.validity.valid &&
       (!fields.design.checked || designQty.validity.valid) ? draft : null;
     const work=getWorkPayFields('c',isOwner);
-    const result=orderEconomics(draft,productDetails,costs,null,true);
-    const primary=orderLineEconomics(draft,productDetails,costs,null,true);
-    showWorkPaySummary('c',product&&work.valid&&!missingPrice&&extra.valid?{...draft,...work.payload,layout_preview_rate:work.previewRate}:null,{...result,primaryDesign:primary.designPay,defaultDesignRate:product?.design_price});
+    const preview={...draft,...work.payload,layout_preview_rate:work.previewRate};
+    const result=orderEconomics(preview,productDetails,costs,null,true);
+    const primary=orderLineEconomics(preview,productDetails,costs,null,true);
+    const payBase={...result,primaryDesign:primary.designPay,defaultDesignRate:product?.design_price};
+    const amounts=workPayPreview(preview,payBase);
+    showWorkPaySummary('c',product&&work.valid&&!missingPrice&&extra.valid?preview:null,payBase);
+    if(work.error) $('cWorkPaySummary').textContent=work.error;
     const priceMessage = price == null
       ? 'Владелец должен указать цену за штуку в карточке товара.'
       : 'Владелец должен указать цену за дизайн в карточке товара.';
@@ -1958,10 +1945,10 @@ async function calc() {
       ${details && !missingPrice && extra.valid ? `<div class="kv"><span>Себестоимость</span><b>${money(result.cost-result.delivery)}</b></div>
       <div class="kv"><span>Доставка за весь заказ</span><b>${money(result.delivery)}</b></div>
       <div class="kv"><span>Реклама</span><b>${money(result.ad)}</b></div>
-      <div class="kv"><span>Менеджеру за заказ</span><b>${money(result.fee-result.designPay)}</b></div>
-      <div class="kv"><span>Менеджеру за дизайн</span><b>${money(result.designPay)}</b></div>
-      <p class="muted">${isEmployee?'Начисление поступит выбранному менеджеру.':'Заказ владельца — без начисления зарплаты. Прибыль остаётся в бизнесе.'}</p>
-      <div class="kv"><span>Прибыль по заказу</span><b>${money(result.profit)}</b></div>` : ''}`
+      <div class="kv"><span>Менеджеру за заказ</span><b>${money(amounts.fee)}</b></div>
+      <div class="kv"><span>Менеджеру за дизайн</span><b>${money(amounts.design)}</b></div>
+      <div class="kv"><span>Менеджеру за раскладку</span><b>${money(amounts.layout)}</b></div>
+      <div class="kv"><span>Прибыль по заказу</span><b>${money(result.amount-result.cost-result.ad-amounts.total)}</b></div>` : ''}`
       : '<p class="muted">Выберите товар, чтобы увидеть расчёт.</p>';
   };
 
@@ -1984,13 +1971,14 @@ async function calc() {
     if (contact) {
       fields.buyer.value = contact.name || '';
       fields.link.value = contact.link || '';
+      fields.buyerPhone.value=contact.phone||'';
     }
     updateField(fields.buyer);
   });
+  fields.buyerPhone.addEventListener('input',()=>fields.buyerPhone.setCustomValidity(''));
   fields.buyer.addEventListener('input', () => updateField(fields.buyer));
   fields.due.addEventListener('input', () => updateField(fields.due));
   fields.product.addEventListener('change', () => {applyNewLayoutDefaults(selectedProduct());updateSummary();});
-  fields.manager?.addEventListener('change',updateSummary);
   fields.source?.addEventListener('change',updateSummary);
   for (const field of [fields.qty, designQty]) {
     field.addEventListener('input', () => {
@@ -2025,6 +2013,9 @@ async function calc() {
     if (submit.disabled) return;
     attemptedSubmit = true;
     updateSummary();
+    if(fields.buyerPhone.value.trim()&&!orderContactPhone(fields.buyerPhone.value)){
+      fields.buyerPhone.setCustomValidity('Проверьте номер телефона');fields.buyerPhone.reportValidity();return;
+    }
     validatedFields.forEach(updateField);
     const invalid = validatedFields.find(field => !field.disabled && !field.validity.valid);
     if (invalid) {
@@ -2034,7 +2025,7 @@ async function calc() {
     const product = selectedProduct();
     if (!product) return;
     const work=getWorkPayFields('c',isOwner);
-    if(!work.valid){message.textContent='Проверьте количество раскладок и ставку дизайна.';message.hidden=false;return;}
+    if(!work.valid){message.textContent=work.error||'Проверьте количество раскладок.';message.hidden=false;return;}
     const extra=extraEditor?.read()||{valid:true,payload:[]};
     if(!extra.valid){message.textContent='Проверьте дополнительные позиции.';message.hidden=false;return;}
     submit.disabled = true;
@@ -2046,8 +2037,8 @@ async function calc() {
         qty: fields.qty.valueAsNumber, price_per_unit: Number(tierPrice(product.price_tiers,fields.qty.valueAsNumber,product.sale_price)),
         design_qty: fields.design.checked ? designQty.valueAsNumber : 0,
         due_date: fields.due.value || null, buyer_name: fields.buyer.value.trim(),
-        buyer_link: fields.link.value.trim(), contact_id: fields.contact.value || null,
-        note: fields.note.value.trim(), stage: 'new', manager_id: isOwner ? fields.manager.value : me.user_id,
+        buyer_phone:fields.buyerPhone.value.trim()||null, buyer_link: fields.link.value.trim(), contact_id: fields.contact.value || null,
+        note: fields.note.value.trim(), stage: 'new', manager_id:me.user_id,
         ...work.payload,
         ...(isOwner&&!$('cClientDesign').disabled&&$('cClientDesign').value!==''?{design_price_per_unit:$('cClientDesign').valueAsNumber}:{}),
         ...(extraEnabled?{extra_items:extra.payload,customer_source:fields.source.value}:{}),
