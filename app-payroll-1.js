@@ -327,11 +327,6 @@ function buildNav() {
   const titles={clients:'Клиенты',payroll:me.role==='owner'?'Начисления':'Моя зарплата',products:'Товары',settings:'Настройки'};
   $('nav').innerHTML=ordered.map(key=>ALL_SECTIONS.find(x=>x[0]===key)).filter(x=>x&&canSee(x)).map(([k,l])=>
     `<a href="#${k}" data-r="${k}">${lineIcon(ICON[k])}<span>${titles[k]||l}</span></a>`).join('');
-  $('mobileNav').innerHTML=[
-    me.role==='owner'?['home','Главная',ICON.home]:['funnel','Воронка',ICON.funnel],
-    ['orders','Заказы',ICON.orders],['calc','Новый заказ',ICON.plus],['production','Производство',ICON.production]
-  ].map(([key,label,icon])=>`<a href="#${key}" aria-label="${label}" data-r="${key}">${lineIcon(icon)}<span>${label}</span></a>`).join('')+
-    `<button type="button" onclick="toggleMenu()">${lineIcon('M4 6h16M4 12h16M4 18h16')}<span>Меню</span></button>`;
   $('appSidebar').querySelector('.brand-link').href=me.role==='owner'?'#home':'#funnel';
   $('nav').insertAdjacentHTML('afterbegin',`<a href="#calc" data-r="calc">${lineIcon(ICON.plus)}<span>Новый заказ</span></a>`);
   document.querySelectorAll('nav a[data-r=inquiries]').forEach(a=>{
@@ -369,7 +364,6 @@ function syncMenu(open) {
   document.body.classList.toggle('menu-open', open);
   $('appSidebar').inert = compactSidebar.matches && !open;
   $('appContent').inert = open;
-  $('mobileNav').inert = open;
   $('menuBtn')?.setAttribute('aria-expanded', String(open));
 }
 function toggleMenu() {
@@ -407,28 +401,39 @@ $('nav').addEventListener('click',event=>{
   if(selected&&selected.hash===location.hash&&document.body.classList.contains('menu-open'))closeMenu();
 });
 
-// Supplement the always-visible mobile button without stealing scrolling or iOS Back.
-const touchMenu = window.matchMedia('(max-width: 767px) and (pointer: coarse)');
+// Right edge opens the drawer. Leave gestures inside scrollable content alone.
 let menuSwipe=null;
 document.addEventListener('touchstart',event=>{
   menuSwipe=null;
-  if(!me||!touchMenu.matches||event.touches.length!==1||$('modalBg')||openSelectView||datePopup||
-     event.target.closest('input,textarea,select,[contenteditable],.board-columns,.tbl-wrap,.order-drawer,.bell-wrap'))return;
-  const t=event.touches[0], open=document.body.classList.contains('menu-open');
-  if(open ? !event.target.closest('#appSidebar') : t.clientX<18||t.clientX>52) return;
+  if(!me||!compactSidebar.matches||event.touches.length!==1||$('modalBg')||openSelectView||datePopup||
+     event.target.closest('input,textarea,select,[contenteditable],.order-drawer,.bell-wrap,dialog'))return;
+  const t=event.touches[0],open=document.body.classList.contains('menu-open');
+  if(open){
+    if(!event.target.closest('#appSidebar,.mscrim'))return;
+  }else{
+    if(innerWidth-t.clientX>48)return;
+    for(let el=event.target;el&&el!==document.body;el=el.parentElement){
+      if(el.scrollWidth>el.clientWidth+1&&/^(auto|scroll)$/.test(getComputedStyle(el).overflowX))return;
+    }
+  }
   menuSwipe={id:t.identifier,x:t.clientX,y:t.clientY,open,at:performance.now()};
+},{passive:true});
+document.addEventListener('touchmove',event=>{
+  if(!menuSwipe)return;
+  const t=event.touches[0];
+  if(event.touches.length!==1||Math.abs(t.clientY-menuSwipe.y)>44)menuSwipe=null;
 },{passive:true});
 document.addEventListener('touchcancel',()=>{menuSwipe=null},{passive:true});
 document.addEventListener('touchend',event=>{
   const start=menuSwipe;menuSwipe=null;
-  if(!start||event.touches.length||performance.now()-start.at>650||!touchMenu.matches||
+  if(!start||event.touches.length||performance.now()-start.at>800||!compactSidebar.matches||
     start.open!==document.body.classList.contains('menu-open'))return;
   const t=[...event.changedTouches].find(point=>point.identifier===start.id);
   if(!t)return;
-  const dx=t.clientX-start.x, dy=Math.abs(t.clientY-start.y);
-  if(Math.abs(dx)<64||dy>42||Math.abs(dx)<dy*1.9)return;
-  if(start.open&&dx<0)closeMenu();
-  else if(!start.open&&dx>0)toggleMenu();
+  const dx=t.clientX-start.x,dy=Math.abs(t.clientY-start.y);
+  if(Math.abs(dx)<52||dy>44||Math.abs(dx)<dy*1.7)return;
+  if(start.open&&dx>0)closeMenu();
+  else if(!start.open&&dx<0)toggleMenu();
 },{passive:true});
 window.addEventListener('hashchange', () => go(location.hash.slice(1)));
 function go(raw) {
@@ -454,7 +459,7 @@ function go(raw) {
   routeInquiryId=/^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i.test(fromInquiry||'')?fromInquiry:null;
   const cur = ALL_SECTIONS.find(x => x[0] === r);
   $('crumb').textContent = cur ? sectionLabel(cur[0],cur[1]) : '';
-  document.querySelectorAll('#nav a, #mobileNav a').forEach(a => {
+  document.querySelectorAll('#nav a').forEach(a => {
     const active = a.dataset.r === r;
     a.classList.toggle('on', active);
     if (active) a.setAttribute('aria-current', 'page');
