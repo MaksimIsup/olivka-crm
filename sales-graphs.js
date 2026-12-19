@@ -37,7 +37,7 @@ function mountSalesGraph(id, rows, mode='trend') {
   const todayKey=payrollDate();
   const months=[...new Set([todayKey.slice(0,7),...Object.keys(rows).map(d=>d.slice(0,7))])].sort().reverse();
   parent.innerHTML=`
-    <div class="sales-graphs-head"><div><h3>${mode==='trend'?'Динамика заказов':'Заказы по дням'}</h3>
+    <div class="sales-graphs-head"><div><h3>${mode==='trend'?'Динамика заказов':'Продажи по дням'}</h3>
       <p>${mode==='trend'?'Нарастающим итогом за месяц':'По дате оформления, без отменённых заказов'}</p></div>
       <label>Месяц<select aria-label="Месяц графика">${months.map(m=>`<option value="${m}">${esc(salesGraphMonthLabel.format(new Date(m+'-01T12:00:00Z')))}</option>`).join('')}</select></label>
     </div><div class="sales-graph-output"></div>`;

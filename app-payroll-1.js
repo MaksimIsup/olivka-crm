@@ -48,7 +48,7 @@ const ICON = {
   refresh: 'M18.2 9a6.7 6.7 0 0 0-11.45-2L5 9m0 0V5m0 4h4m-3.2 6a6.7 6.7 0 0 0 11.45 2L19 15m0 0v4m0-4h-4'
 };
 const GROUPS = [
-  ['Продажи', [['inquiries', 'Заявки', 'both'], ['funnel', 'Воронка', 'both'], ['calc', 'Новый заказ', 'both'], ['orders', 'Заказы', 'both'], ['clients', 'Контакты', 'both'], ['tasks', 'Задачи', 'both'], ['docs', 'Документы', 'both']]],
+  ['Продажи', [['inquiries', 'Заявки', 'both'], ['funnel', 'Воронка', 'both'], ['calc', 'Новый заказ', 'both'], ['orders', 'Заказы', 'both'], ['clients', 'Клиенты', 'both'], ['tasks', 'Задачи', 'both'], ['docs', 'Документы', 'both']]],
   ['Цех', [['production', 'Производство', 'both'], ['stock', 'Склад', 'owner']]],
   ['Сотрудники', [['payroll', 'Заработок', 'both']]],
   ['Управление', [['home', 'Главная', 'owner'], ['finance', 'Финансы', 'owner'], ['products', 'Товары и затраты', 'owner'], ['reports', 'Отчёты', 'owner']]],
@@ -86,7 +86,7 @@ const stat = (label, value, tone = '', hint = '', go = '', featured = false) => 
 const nf = (id, val, extra = '') => `<input class="num" id="${id}" type="text" inputmode="decimal" autocomplete="off" value="${esc(val)}" ${extra}>`;
 const phoneHref = p => 'tel:' + String(p || '').replace(/[^+\d]/g, '');
 const mailHref = e => 'mailto:' + e;
-const linkHref = l => l.startsWith('http') ? l : 'https://' + l;
+const linkHref = l => orderConversationHref(l);
 
 document.addEventListener('input', e => {
   const t = e.target;
@@ -323,24 +323,48 @@ const compactSidebar = window.matchMedia('(max-width: 1023px)');
 let menuTrigger = null;
 const lineIcon = path => `<svg class="ui-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="${path}"/></svg>`;
 function buildNav() {
-  $('nav').innerHTML = GROUPS.map(([g, items]) => {
-    const vis = items.filter(canSee);
-    if (!vis.length) return '';
-    return `<div class="grp">${g}</div>` + vis.map(([k, l]) =>
-      `<a href="#${k}" data-r="${k}">${lineIcon(ICON[k])}<span>${sectionLabel(k,l)}</span></a>`).join('');
-  }).join('');
-  $('mobileNav').innerHTML = [
-    ['inquiries', 'Заявки', ICON.inquiries],
-    ['orders', 'Заказы', ICON.orders],
-    ['calc', 'Новый', ICON.plus],
-    ['tasks', 'Задачи', ICON.tasks]
-  ].map(([key, label, icon]) => `<a href="#${key}" data-r="${key}">${lineIcon(icon)}<span>${label}</span></a>`).join('');
+  const ordered=['home','inquiries','orders','funnel','clients','production','stock','tasks','payroll','finance','products','docs','reports','io','settings'];
+  const titles={clients:'Клиенты',payroll:me.role==='owner'?'Начисления':'Моя зарплата',products:'Товары',settings:'Настройки'};
+  $('nav').innerHTML=ordered.map(key=>ALL_SECTIONS.find(x=>x[0]===key)).filter(x=>x&&canSee(x)).map(([k,l])=>
+    `<a href="#${k}" data-r="${k}">${lineIcon(ICON[k])}<span>${titles[k]||l}</span></a>`).join('');
+  $('mobileNav').innerHTML=[
+    me.role==='owner'?['home','Главная',ICON.home]:['funnel','Воронка',ICON.funnel],
+    ['orders','Заказы',ICON.orders],['calc','Новый заказ',ICON.plus],['production','Производство',ICON.production]
+  ].map(([key,label,icon])=>`<a href="#${key}" aria-label="${label}" data-r="${key}">${lineIcon(icon)}<span>${label}</span></a>`).join('')+
+    `<button type="button" onclick="toggleMenu()">${lineIcon('M4 6h16M4 12h16M4 18h16')}<span>Меню</span></button>`;
+  $('appSidebar').querySelector('.brand-link').href=me.role==='owner'?'#home':'#funnel';
+  $('nav').insertAdjacentHTML('afterbegin',`<a href="#calc" data-r="calc">${lineIcon(ICON.plus)}<span>Новый заказ</span></a>`);
   document.querySelectorAll('nav a[data-r=inquiries]').forEach(a=>{
     const badge=document.createElement('span');badge.className='inquiry-badge';badge.dataset.inquiryBadge='';badge.hidden=true;a.append(badge);
   });
   syncMenu(false);
   paintInquiryCounts();
 }
+function quickFind(){
+  if(!me||$('modalBg')||document.body.classList.contains('menu-open'))return;
+  const dialog=openModal(`<div class="quick-find"><div class="ch"><h3>Поиск по CRM</h3><button class="ghost" aria-label="Закрыть" onclick="closeModal()">${lineIcon(ICON.close)}</button></div><input type="search" id="findText" aria-label="Поиск" placeholder="Номер, клиент, телефон или раздел"><div id="findResults"></div></div>`);
+  if(!dialog)return;
+  const input=$('findText'),list=$('findResults');
+  let orders=[],contacts=[];
+  const draw=()=>{
+    const query=input.value.toLowerCase().trim(),digits=query.replace(/\D/g,'');
+    const hit=values=>values.some(v=>String(v||'').toLowerCase().includes(query));
+    const links=ALL_SECTIONS.filter(canSee).filter(([k,l])=>hit([sectionLabel(k,l),k==='clients'?'Клиенты':''])).map(([k,l])=>[sectionLabel(k,l),()=>{closeModal();location.hash=k}]);
+    if(query){
+      for(const o of orders.filter(x=>hit([x.buyer_name,x.buyer_link,x.order_no,x.product_name])||digits.length>=4&&String(x.buyer_phone||'').replace(/\D/g,'').includes(digits)).slice(0,8))
+        links.push([orderNo(o)+' · '+(o.buyer_name||o.product_name),()=>{closeModal();openOrder(o.id,$('quickSearch'))}]);
+      for(const c of contacts.filter(x=>hit([x.name,x.link])||digits.length>=4&&String(x.phone||'').replace(/\D/g,'').includes(digits)).slice(0,6))
+        links.push(['Клиент · '+c.name,()=>{closeModal();contactCache=contacts;openContact(c.id)}]);
+    }
+    list.replaceChildren();if(!links.length)list.textContent='Совпадений нет';
+    for(const [text,fn] of links){const b=document.createElement('button');b.type='button';b.textContent=text;b.onclick=fn;list.append(b)}
+  };
+  input.oninput=draw;input.onkeydown=e=>{if(e.key==='Enter')list.querySelector('button')?.click()};draw();input.focus();
+  Promise.all([q('orders','select=id,order_no,buyer_name,buyer_phone,buyer_link,product_name&order=created_at.desc'),q('contacts','select=*&order=name')]).then(data=>{
+    if(dialog.isConnected){[orders,contacts]=data;draw()}
+  }).catch(()=>{if(dialog.isConnected)toast('Не удалось загрузить заказы и контакты',true)});
+}
+document.addEventListener('keydown',e=>{if(e.key==='/'&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&!e.target.closest('input,textarea,select,[contenteditable]')&&me&&!$('modalBg')){e.preventDefault();quickFind()}});
 function syncMenu(open) {
   document.body.classList.toggle('menu-open', open);
   $('appSidebar').inert = compactSidebar.matches && !open;
@@ -797,12 +821,25 @@ async function home() {
   const overdueTasks = openTasks.filter(t => t.due_at && t.due_at < nowIso());
   const upcoming = inWork.filter(o => o.due_date).sort((a, b) => a.due_date.localeCompare(b.due_date)).slice(0, 8);
   $('main').innerHTML = `
-    <div class="ph"><div><h2>Главная</h2><p>Итоги за ${month}</p></div></div>
+    <div class="ph dash-head"><div><h2>Главная</h2><p>${new Date().toLocaleDateString('ru-RU',{weekday:'long',day:'numeric',month:'long',timeZone:'Europe/Moscow'})} · Киров</p></div>${newOrderLink}</div>
+    <div class="dash-tiles">
+      ${stat('Заказы за месяц',money(m.amount),'brand',monthOrders.length+' зак.','reports')}
+      ${stat('Чистая прибыль',money(net),net<0?'bad':'good','За месяц','finance')}
+      ${stat('В работе',inWork.length,'brand','Просрочено · '+overdue.length,'orders')}
+      ${stat('Менеджеру',money(m.fee),'','За месяц','payroll')}
+    </div>
+    ${salesGraphPanel('homeSalesDaily')}
+    <div class="dash-pair">${salesGraphPanel('homeSalesGraph')}
+      <section class="card dash-focus"><h3>Требуют внимания</h3>
+        <a href="#orders" onclick="orderScope='late';orderStage='';orderQ=''">Просроченные заказы <b>${overdue.length}</b></a>
+        <a href="#tasks">Задачи с истёкшим сроком <b>${overdueTasks.length}</b></a>
+        <a href="#tasks">Открытые задачи <b>${openTasks.length}</b></a>
+        <a href="#production">В производстве <b>${inWork.filter(o=>['print','printing','fill'].includes(o.stage)).length}</b></a>
+      </section>
+    </div>
     ${payrollHomeCard(payrollData, payrollEco)}
-    ${monthOrders.some(o=>orderAssigneeRole(o.manager_id)==='manager' && !payrollEco.data?.[o.id])?'<p class="payroll-warning">По части заказов нет зафиксированных начислений. Расчёт расходов по ним предварительный, по тарифам каталога.</p>':''}
-    <div class="stats">
-      ${stat('Чистая прибыль за месяц', money(net), net < 0 ? 'bad' : 'good', 'прибыль − обязательные − доп. расходы + доп. доходы', '', true)}
-      ${stat('Выручка по заказам', money(m.amount), 'brand', '', 'reports')}
+    ${monthOrders.some(o=>orderAssigneeRole(workPayRecipient(o))==='manager' && !payrollEco.data?.[o.id])?'<p class="payroll-warning">Для части заказов начисления рассчитаны предварительно.</p>':''}
+    <div class="dash-detail">
       ${stat('Себестоимость и доставка', money(m.cost), 'warn')}
       ${stat('Реклама', money(m.ad), 'warn')}
       ${stat('Начислено менеджеру по заказам', money(m.fee), 'warn', 'Дизайн: ' + money(m.designPay) + ' · раскладка: ' + money(m.layoutPay), 'payroll')}
@@ -811,13 +848,7 @@ async function home() {
       ${stat('Доп. доходы', money(extraIncome), 'good')}
       ${stat('Доп. расходы', money(extraExpense), extraExpense ? 'bad' : '')}
       ${stat('До безубыточности', gap > 0 ? ordersLeft + ' зак.' : 'покрыто', gap > 0 ? 'bad' : 'good', gap > 0 ? 'не хватает ' + money(gap) : 'обязательные платежи закрыты')}
-      ${stat('Заказов в работе', inWork.length, 'brand', '', 'orders')}
-      ${stat('Заказов просрочено', overdue.length, overdue.length ? 'bad' : '', '', 'orders')}
-      ${stat('Задач открыто', openTasks.length, 'brand', '', 'tasks')}
-      ${stat('Задач просрочено', overdueTasks.length, overdueTasks.length ? 'bad' : '', '', 'tasks')}
     </div>
-    ${salesGraphPanel('homeSalesGraph')}
-    ${salesGraphPanel('homeSalesDaily')}
     <div class="grid2">
       <div class="card"><div class="ch"><h3>Обязательные платежи</h3></div>
         <div class="tbl-wrap"><table>${fixed.map(f => `<tr><td>${esc(f.name)}</td><td style="text-align:right"><b>${money(f.amount)}</b> в месяц</td></tr>`).join('') || '<tr><td class="muted">Не заданы</td></tr>'}</table></div>
@@ -838,7 +869,7 @@ async function home() {
 // ---------- воронка ----------
 const BOARD_COMPACT = '(max-width: 1180px)';
 const boardStageOrder = new Map(ALL_STAGES.map(([key], index) => [key, index]));
-const boardStageShort = { new: 'Новые', layout: 'Макет', approval: 'Согласование', revisions: 'Правки', print: 'Разложен', printing: 'Печать', fill: 'Заливка', ship: 'Отправка', cancelled: 'Отменён' };
+const boardStageShort = { new: 'Новые', approval: 'Согласование', print: 'Разложен', printing: 'Печать', fill: 'Заливка', ship: 'Отправлен', completed: 'Завершён', cancelled: 'Отменён' };
 const pendingStageUpdates = new Set();
 let boardStage = null;
 let draggedBoardOrder = null;
@@ -1411,7 +1442,7 @@ function renderOrderDrawer(o, isOwner, products, costs, tariff, opener, payrollS
             <div class="kv"><span>Себестоимость</span><b>− ${money(eco.cost-eco.delivery)}</b></div>
             <div class="kv"><span>Доставка за весь заказ</span><b>− ${money(eco.delivery)}</b></div>
             <div class="kv"><span>Реклама</span><b>− ${money(eco.ad)}</b></div>
-            <div class="kv"><span>Менеджеру за заказ</span><b>− ${money(eco.fee - eco.designPay - eco.layoutPay)}</b></div>
+            <div class="kv"><span>За ведение заказа</span><b>− ${money(eco.fee - eco.designPay - eco.layoutPay)}</b></div>
             <div class="kv"><span>Менеджеру за дизайн</span><b>− ${money(eco.designPay)}</b></div>
             <div class="kv"><span>Менеджеру за раскладку</span><b>− ${money(eco.layoutPay)}</b></div>
             <div class="kv total"><span>Прибыль по заказу</span><b style="color:${eco.profit < 0 ? 'var(--bad)' : 'var(--good)'}">${money(eco.profit)}</b></div>
@@ -1488,7 +1519,7 @@ function renderOrderDrawer(o, isOwner, products, costs, tariff, opener, payrollS
       const draft = {...updated, stage:stageField.value};
       const current = orderEconomics(draft, products, costs, payrollSnapshot, true);
       const primary = orderLineEconomics(draft,products,costs,orderLineSnapshot(payrollSnapshot,draft,0),true);
-      showWorkPaySummary('m',draft,{...current,primaryDesign:primary.designPay,defaultDesignRate:payrollSnapshot?.design_rate ?? product?.design_price});
+      showWorkPaySummary('m',draft,{...current,products,snapshot:payrollSnapshot,primaryDesign:primary.designPay,defaultDesignRate:payrollSnapshot?.design_rate ?? product?.design_price});
       const [cost, delivery, ad, fee, designPay, layoutPay, profit] = $('mOrderEconomics').querySelectorAll('b');
       const details=workPayPreview(draft,{...current,primaryDesign:primary.designPay,defaultDesignRate:payrollSnapshot?.design_rate ?? product?.design_price});
       cost.textContent = '− ' + money(current.cost-current.delivery);
@@ -1928,7 +1959,7 @@ async function calc() {
     const preview={...draft,...work.payload,layout_preview_rate:work.previewRate};
     const result=orderEconomics(preview,productDetails,costs,null,true);
     const primary=orderLineEconomics(preview,productDetails,costs,null,true);
-    const payBase={...result,primaryDesign:primary.designPay,defaultDesignRate:product?.design_price};
+    const payBase={...result,products:productDetails,primaryDesign:primary.designPay,defaultDesignRate:product?.design_price};
     const amounts=workPayPreview(preview,payBase);
     showWorkPaySummary('c',product&&work.valid&&!missingPrice&&extra.valid?preview:null,payBase);
     if(work.error) $('cWorkPaySummary').textContent=work.error;
@@ -1945,7 +1976,7 @@ async function calc() {
       ${details && !missingPrice && extra.valid ? `<div class="kv"><span>Себестоимость</span><b>${money(result.cost-result.delivery)}</b></div>
       <div class="kv"><span>Доставка за весь заказ</span><b>${money(result.delivery)}</b></div>
       <div class="kv"><span>Реклама</span><b>${money(result.ad)}</b></div>
-      <div class="kv"><span>Менеджеру за заказ</span><b>${money(amounts.fee)}</b></div>
+      <div class="kv"><span>За ведение заказа</span><b>${money(amounts.fee)}</b></div>
       <div class="kv"><span>Менеджеру за дизайн</span><b>${money(amounts.design)}</b></div>
       <div class="kv"><span>Менеджеру за раскладку</span><b>${money(amounts.layout)}</b></div>
       <div class="kv"><span>Прибыль по заказу</span><b>${money(result.amount-result.cost-result.ad-amounts.total)}</b></div>` : ''}`
@@ -2071,7 +2102,7 @@ function visibleOrders() {
   const todayKey = orderDateKey();
   return orderCache.filter(order => {
     if (!matchesOrderScope(order, orderScope, todayKey) || (orderStage && order.stage !== orderStage)) return false;
-    const haystack = [orderTitle(order), order.buyer_name, orderNo(order), order.buyer_link]
+    const haystack = [orderTitle(order), order.buyer_name, orderNo(order), order.buyer_link, order.buyer_phone]
       .join(' ').toLowerCase().replace(/ё/g, 'е');
     return terms.every(term => haystack.includes(term));
   });
@@ -2371,15 +2402,15 @@ async function removeRow(table, id) {
 // ---------- контакты ----------
 async function clients() {
   contactCache = await q('contacts', 'select=*,companies(name)&order=created_at.desc');
-  $('main').innerHTML = `<div class="ph"><div><h2>Контакты</h2><p>Клиенты B2C и B2B. Нажмите строку, чтобы открыть карточку клиента</p></div></div>
-    <div class="card"><div class="ch"><h3>Новый контакт</h3></div>
+  $('main').innerHTML = `<div class="ph"><div><h2>Клиенты</h2></div></div>
+    <details class="card compact-form"><summary>Добавить клиента</summary>
       <div class="form">
         <label>Имя<input id="kName"></label><label>Телефон<input id="kPhone"></label>
         <label>Почта<input id="kEmail"></label><label>Ссылка<input id="kLink" placeholder="t.me/…"></label>
         <label>Сегмент<select id="kSeg">${SEG.map(s => `<option>${s}</option>`).join('')}</select></label>
         <label>Компания<input id="kCompany" placeholder="для B2B"></label>
       </div>
-      <div class="row-end"><span id="kMsg" class="muted"></span><button onclick="saveContact()">${lineIcon(ICON.check)}<span>Сохранить</span></button></div></div>
+      <div class="row-end"><span id="kMsg" class="muted"></span><button onclick="saveContact()">${lineIcon(ICON.check)}<span>Сохранить</span></button></div></details>
     <div class="card flush">
       <div class="toolbar">
         <input id="kSearch" placeholder="Поиск: имя, телефон, почта, ссылка" value="${esc(clientQ)}" oninput="clientQ=this.value;paintClients()" style="max-width:360px">
@@ -2401,7 +2432,7 @@ function paintClients() {
       <td><span class="pill ${c.segment === 'B2B' ? 'brand' : ''}">${esc(c.segment)}</span></td>
       <td>${c.phone ? `<a href="${esc(phoneHref(c.phone))}">${esc(c.phone)}</a>` : ''}</td>
       <td>${c.email ? `<a href="${esc(mailHref(c.email))}">${esc(c.email)}</a>` : ''}</td>
-      <td>${c.link ? `<a href="${esc(linkHref(c.link))}" target="_blank" rel="noopener">${esc(c.link)}</a>` : ''}</td>
+      <td>${linkHref(c.link) ? `<a href="${esc(linkHref(c.link))}" target="_blank" rel="noopener noreferrer">${esc(c.link)}</a>` : esc(c.link||'')}</td>
       <td><button type="button" class="danger x" aria-label="Удалить контакт" title="Удалить контакт" onclick="removeRow('contacts','${c.id}')">${lineIcon(ICON.erase)}</button></td></tr>`).join('')
     || '<tr><td colspan="6" class="empty">Ничего не найдено</td></tr>';
 }
@@ -2561,7 +2592,7 @@ function tierFields(id,p){
 }
 function sourceFeeFields(id,p){
   const enabled=p.manager_inbound_percent!=null&&p.manager_found_percent!=null;
-  return `<div class="tier-settings source-settings"><label class="source-toggle"><input id="sourceMode_${id}" type="checkbox"${enabled?' checked':''}> Процент по источнику клиента</label><div class="source-rates" id="sourcePanel_${id}"${enabled?'':' hidden'}><label>Входящий / старый, %<input id="inbound_${id}" type="number" min="0" max="100" step="0.01" value="${esc(p.manager_inbound_percent??5)}"></label><label>Найденный, %<input id="found_${id}" type="number" min="0" max="100" step="0.01" value="${esc(p.manager_found_percent??10)}"></label><small class="muted">Личный заказ владельца — 0 ₽ менеджеру.</small></div></div>`;
+  return `<div class="tier-settings source-settings"><label class="source-toggle"><input id="sourceMode_${id}" type="checkbox"${enabled?' checked':''}> Ставка по источнику клиента</label><div class="source-rates" id="sourcePanel_${id}"${enabled?'':' hidden'}><label>Входящий / старый, %<input id="inbound_${id}" type="number" min="0" max="100" step="0.01" value="${esc(p.manager_inbound_percent??5)}"></label><label>Найденный, %<input id="found_${id}" type="number" min="0" max="100" step="0.01" value="${esc(p.manager_found_percent??10)}"></label><small class="muted">Процент применяется к сумме позиции.</small></div></div>`;
 }
 function bindTierFields(id){
   const mode=$('tierMode_'+id),panel=$('tierPanel_'+id),base=$('ps_'+id),rows=panel.querySelector('.tier-rows');
@@ -2573,6 +2604,7 @@ function bindTierFields(id){
     sorted.forEach((row,i)=>{const n=sorted[i+1];row.querySelector('.tier-max').textContent=n&&num(n.querySelector('.tier-min').value)>0?String(num(n.querySelector('.tier-min').value)-1):'∞';});
     if(use&&sorted.length)base.value=sorted[0].querySelector('.tier-value').value;
     sourcePanel.hidden=!source.checked;
+    for(const key of ['pt_','pv_'])$(key+id).closest('label').hidden=source.checked;
     $('pt_'+id).disabled=source.checked;$('pv_'+id).disabled=source.checked;
     panel.querySelector('.tier-add').disabled=rows.children.length>=100;
   };
@@ -2611,6 +2643,9 @@ function websiteCatalogField(id,p,available) {
     <option value="pets"${p.website_section==='pets'?' selected':''}>Подарки по фото</option>
   </select><small class="muted">${p.active===false?'Товар в архиве и скрыт с сайта.':'После сохранения название, цена и тиражи обновятся на сайте.'}</small></label>`;
 }
+function syncFeeUnit(el){
+  el.closest('.product-group').querySelector('[data-fee-unit]').textContent=el.value==='percent'?'Ставка, %':'За штуку, ₽';
+}
 function productFields(id, p, tierEnabled=false, websiteEnabled=false) {
   return `<div class="product-groups">
     <section class="product-group"><h4>${lineIcon(ICON.products)}<span>Товар и цена</span></h4><div class="form product-grid">
@@ -2620,21 +2655,22 @@ function productFields(id, p, tierEnabled=false, websiteEnabled=false) {
       ${websiteCatalogField(id,p,websiteEnabled)}
     </div></section>
     <section class="product-group"><h4>${lineIcon(ICON.calc)}<span>Дизайн</span></h4><div class="form product-grid">
-      <label>Оплата дизайна клиентом<select id="pgm_${id}">
-      <option value="separate"${p.design_included ? '' : ' selected'}>Оплачивается отдельно</option>
-      <option value="included"${p.design_included ? ' selected' : ''}>Включён в цену товара</option>
+      <label>Цена для клиента<select id="pgm_${id}">
+      <option value="separate"${p.design_included ? '' : ' selected'}>Отдельно</option>
+      <option value="included"${p.design_included ? ' selected' : ''}>В цене товара</option>
     </select></label>
-      <label>Тариф за один дизайн, ₽<input id="pg_${id}" type="number" min="0" step="0.01" inputmode="decimal" value="${esc(p.design_price ?? '')}" aria-describedby="pg_hint_${id}"><small id="pg_hint_${id}" class="muted">Начисляется менеджеру за каждый дизайн.</small></label>
+      <label>Менеджеру за дизайн, ₽<input id="pg_${id}" type="number" min="0" step="0.01" inputmode="decimal" value="${esc(p.design_price ?? '')}" aria-describedby="pg_hint_${id}"><small id="pg_hint_${id}" class="muted">За один дизайн.</small></label>
     </div></section>
     ${productLayoutFields(id,p)}
-    <section class="product-group"><h4>${lineIcon(ICON.finance)}<span>Себестоимость и доставка</span></h4><div class="form product-grid">
-      <label>Себестоимость за шт., ₽${nf('pc_' + id, p.unit_cost)}</label>
-      <label>Доставка за заказ, ₽${nf('pd_' + id, p.delivery_cost)}<small class="muted">Один раз на весь заказ, независимо от тиража.</small></label>
+    <section class="product-group"><h4>${lineIcon(ICON.finance)}<span>Расходы</span></h4><div class="form product-grid product-grid-three">
+      <label>За штуку, ₽${nf('pc_' + id, p.unit_cost)}</label>
+      <label>Доставка, ₽${nf('pd_' + id, p.delivery_cost)}</label>
+      <label>Реклама, %${nf('pa_' + id, p.ad_percent)}</label>
     </div></section>
-    <section class="product-group"><h4>${lineIcon(ICON.reports)}<span>Реклама и оплата менеджера</span></h4><div class="form product-grid product-grid-three">
-      <label>Реклама, % от суммы заказа${nf('pa_' + id, p.ad_percent)}</label>
-      <label>Плата менеджера<select id="pt_${id}"><option value="fixed"${p.manager_fee_type !== 'percent' ? ' selected' : ''}>₽ за шт.</option><option value="percent"${p.manager_fee_type === 'percent' ? ' selected' : ''}>% от сделки</option></select></label>
-      <label>Значение (₽ или %)${nf('pv_' + id, p.manager_fee_value)}</label>
+    <section class="product-group"><h4>${lineIcon(ICON.reports)}<span>Менеджеру за ведение заказа</span></h4><div class="form product-grid">
+      
+      <label>Способ расчёта<select onchange="syncFeeUnit(this)" id="pt_${id}"><option value="fixed"${p.manager_fee_type !== 'percent' ? ' selected' : ''}>₽ за шт.</option><option value="percent"${p.manager_fee_type === 'percent' ? ' selected' : ''}>% от сделки</option></select></label>
+      <label><span data-fee-unit>${p.manager_fee_type==="percent"?"Ставка, %":"За штуку, ₽"}</span>${nf('pv_' + id, p.manager_fee_value)}</label>
       ${tierEnabled?sourceFeeFields(id,p):''}
     </div></section>
   </div>`;
@@ -2661,10 +2697,15 @@ function readProductFields(id) {
   };
 }
 let expandedProducts = new Set();
+function payCaption(p) {
+ const fee=p.manager_inbound_percent!=null&&p.manager_found_percent!=null?
+   p.manager_inbound_percent+'% / '+p.manager_found_percent+'%':p.manager_fee_type==='percent'?num(p.manager_fee_value)+'%':money(p.manager_fee_value)+'/шт.';
+ return ['Ведение · '+fee,p.design_price!=null?'Дизайн · '+money(p.design_price):'',p.layout_pay_rate!=null?'Раскладка · '+money(p.layout_pay_rate):''].filter(Boolean).map(x=>'<span>'+esc(x)+'</span>').join('');
+}
 function productCard(p, costs, tierEnabled=false, websiteEnabled=false) {
   const list = costs.filter(c => c.product_id === p.id);
   const one = calcOrder(p, 1, 0, costs).cost;
-  return `<details class="card product-saved-card" data-product-id="${esc(p.id)}"${expandedProducts.has(p.id)?' open':''}><summary class="product-catalog-summary"><span class="product-catalog-name" id="productTitle_${p.id}">${esc(p.name || 'Без названия')}</span><span class="product-catalog-price">${Array.isArray(p.price_tiers)&&p.price_tiers.length?'от '+money(Math.min(...p.price_tiers.map(t=>num(t.price))))+' / шт.':p.sale_price==null?'Не задана':money(p.sale_price)+' / шт.'}</span><svg class="product-catalog-chevron" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary><div class="product-catalog-body"><div class="product-catalog-tools"><button type="button" class="ghost sm" onclick="renameProduct('${p.id}',this)">${lineIcon(ICON.edit)}<span>Переименовать</span></button></div><p class="muted product-cost-caption">Себестоимость при заказе из 1 шт.: <b>${money(one)}</b></p>
+  return `<details class="card product-saved-card" data-product-id="${esc(p.id)}"${expandedProducts.has(p.id)?' open':''}><summary class="product-catalog-summary"><span class="product-catalog-name" id="productTitle_${p.id}">${esc(p.name || 'Без названия')}</span><span class="product-rates">${payCaption(p)}</span><span class="product-catalog-price">${Array.isArray(p.price_tiers)&&p.price_tiers.length?'от '+money(Math.min(...p.price_tiers.map(t=>num(t.price))))+' / шт.':p.sale_price==null?'Не задана':money(p.sale_price)+' / шт.'}</span><svg class="product-catalog-chevron" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary><div class="product-catalog-body"><div class="product-catalog-tools"><button type="button" class="ghost sm" onclick="renameProduct('${p.id}',this)">${lineIcon(ICON.edit)}<span>Переименовать</span></button></div><p class="muted product-cost-caption">Себестоимость при заказе из 1 шт.: <b>${money(one)}</b></p>
     ${productFields(p.id,p,tierEnabled,websiteEnabled)}
     <div class="row-end"><button class="ghost sm" onclick="setProductActive('${p.id}',${p.active===false})">${lineIcon(ICON.products)}<span>${p.active===false?'Вернуть в каталог':'В архив'}</span></button><button onclick="saveProduct('${p.id}')">${lineIcon(ICON.check)}<span>Сохранить</span></button></div>
     <h3 style="margin:20px 0 8px">Доп. статьи затрат</h3>
@@ -2685,14 +2726,14 @@ async function products() {
   const websiteEnabled=prods.length===0 || prods.some(p=>Object.hasOwn(p,'website_section'));
   const activeProds=prods.filter(p=>p.active!==false), archivedProds=prods.filter(p=>p.active===false);
   const fixedTotal = fixed.filter(f => f.active).reduce((s, f) => s + num(f.amount), 0);
-  $('main').innerHTML = `<div class="ph"><div><h2>Товары и затраты</h2><p>Цены продажи, тарифы на дизайн и расходы по товарам</p></div></div>
-    <div class="card"><div class="ch"><h3>Обязательные платежи в месяц</h3><span class="pill bad">${money(fixedTotal)} в месяц</span></div>
+  $('main').innerHTML = `<div class="ph"><div><h2>Товары и затраты</h2><p>Цены, тиражи и ставки менеджера</p></div></div>
+    <details class="card compact-form"><summary>Постоянные расходы · ${money(fixedTotal)} в месяц</summary>
       <div class="tbl-wrap"><table>${fixed.map(f => `<tr><td>${esc(f.name)}</td><td style="text-align:right">${nf('fx_' + f.id, f.amount, `onchange="saveFixed('${f.id}',this.value)" style="width:150px;display:inline-block"`)} ₽</td><td style="text-align:right"><button type="button" class="danger x" aria-label="Удалить обязательный платёж" title="Удалить обязательный платёж" onclick="removeRow('fixed_expenses','${f.id}')">${lineIcon(ICON.erase)}</button></td></tr>`).join('')}</table></div>
       <div class="row"><label style="flex:2;min-width:160px">Название<input id="fxName" placeholder="например, интернет"></label>
-        <label>Сумма, ₽${nf('fxAmt', '0')}</label><button onclick="addFixed()">${lineIcon(ICON.plus)}<span>Добавить</span></button></div></div>
-    <div class="card"><div class="ch"><h3>Новый товар</h3></div>
+        <label>Сумма, ₽${nf('fxAmt', '0')}</label><button onclick="addFixed()">${lineIcon(ICON.plus)}<span>Добавить</span></button></div></details>
+    <details class="card compact-form"><summary>Новый товар</summary>
       ${productFields('new', { name: '', unit_cost: 0, delivery_cost: 0, ad_percent: 0, manager_fee_type: 'fixed', manager_fee_value: 0 },tierEnabled,websiteEnabled)}
-      <div class="row-end"><span id="pMsg" class="muted"></span><button onclick="saveNewProduct()">${lineIcon(ICON.plus)}<span>Добавить товар</span></button></div></div>
+      <div class="row-end"><span id="pMsg" class="muted"></span><button onclick="saveNewProduct()">${lineIcon(ICON.plus)}<span>Добавить товар</span></button></div></details>
     <section class="product-catalog-list" aria-label="Сохранённые товары"><div class="product-catalog-heading"><h3>Сохранённые товары</h3><span class="muted">${activeProds.length}</span></div>${activeProds.map(p => productCard(p,costs,tierEnabled,websiteEnabled)).join('') || '<p class="muted">Товаров пока нет.</p>'}</section>
     ${archivedProds.length?`<details class="card catalog-archive"><summary>Архив товаров (${archivedProds.length})</summary><div class="product-catalog-list">${archivedProds.map(p=>productCard(p,costs,tierEnabled,websiteEnabled)).join('')}</div></details>`:''}`;
   if(tierEnabled)for(const id of ['new',...prods.map(p=>p.id)])bindTierFields(id);
@@ -3023,7 +3064,7 @@ function openMonth(period) {
     + line('Выручка по заказам', money(r.amount))
     + line('Себестоимость', '− ' + money(r.cost))
     + line('Реклама', '− ' + money(r.ad))
-    + line('Менеджеру за заказы и дизайн', '− ' + money(r.manager_fee))
+    + line('Менеджеру за заказы, дизайн и раскладку', '− ' + money(r.manager_fee))
     + line('Прибыль по заказам', money(r.profit))
     + line('Доп. доходы', '+ ' + money(r.extra_income))
     + line('Доп. расходы', '− ' + money(r.extra_expense))
