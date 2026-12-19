@@ -49,7 +49,7 @@ const ICON = {
 };
 const GROUPS = [
   ['Продажи', [['inquiries', 'Заявки', 'both'], ['funnel', 'Воронка', 'both'], ['calc', 'Новый заказ', 'both'], ['orders', 'Заказы', 'both'], ['clients', 'Клиенты', 'both'], ['tasks', 'Задачи', 'both'], ['docs', 'Документы', 'both']]],
-  ['Цех', [['production', 'Производство', 'both'], ['stock', 'Склад', 'owner']]],
+  ['Цех', [['stock', 'Склад', 'owner']]],
   ['Сотрудники', [['payroll', 'Заработок', 'both']]],
   ['Управление', [['home', 'Главная', 'owner'], ['finance', 'Финансы', 'owner'], ['products', 'Товары и затраты', 'owner'], ['reports', 'Отчёты', 'owner']]],
   ['Система', [['io', 'Импорт и экспорт', 'owner'], ['settings', 'Роли и доступ', 'owner']]]
@@ -57,7 +57,6 @@ const GROUPS = [
 const ALL_SECTIONS = GROUPS.flatMap(g => g[1]);
 ICON.payroll = ICON.finance;
 ICON.stock = ICON.orders;
-ICON.production = 'M3 19.5h18V9l-6 3.25V9l-6 3.25V5H5L3 19.5z M8 16h1m3 0h1m3 0h1';
 ICON.inquiries = 'M4.5 6.25h15v11.5h-15z M5 7l7 5 7-5';
 const sectionLabel = (key,label) => key === 'payroll' ? (me?.role === 'owner' ? 'Зарплата менеджеров' : 'Мой заработок') : label;
 
@@ -323,7 +322,7 @@ const compactSidebar = window.matchMedia('(max-width: 1023px)');
 let menuTrigger = null;
 const lineIcon = path => `<svg class="ui-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="${path}"/></svg>`;
 function buildNav() {
-  const ordered=['home','inquiries','orders','funnel','clients','production','stock','tasks','payroll','finance','products','docs','reports','io','settings'];
+  const ordered=['home','inquiries','orders','funnel','clients','stock','tasks','payroll','finance','products','docs','reports','io','settings'];
   const titles={clients:'Клиенты',payroll:me.role==='owner'?'Начисления':'Моя зарплата',products:'Товары',settings:'Настройки'};
   $('nav').innerHTML=ordered.map(key=>ALL_SECTIONS.find(x=>x[0]===key)).filter(x=>x&&canSee(x)).map(([k,l])=>
     `<a href="#${k}" data-r="${k}">${lineIcon(ICON[k])}<span>${titles[k]||l}</span></a>`).join('');
@@ -445,11 +444,12 @@ function go(raw) {
     return;
   }
   closeMenu(false);
+  if (r === 'production') { r='funnel'; history.replaceState(null,'','#funnel'); }
   const s = ALL_SECTIONS.find(x => x[0] === r);
   if (!s || !canSee(s)) r = me.role === 'owner' ? 'home' : 'funnel';
   const pageChanged = route !== r;
   if(pageChanged && r==='products') expandedProducts.clear();
-  if(pageChanged && (r==='funnel'||r==='production') && !boardBatchBusy) {
+  if(pageChanged && r==='funnel' && !boardBatchBusy) {
     boardPicking=false;
     pickedBoardOrders.clear();
     boardBatchMessage='';
@@ -465,7 +465,7 @@ function go(raw) {
     if (active) a.setAttribute('aria-current', 'page');
     else a.removeAttribute('aria-current');
   });
-  const fn = { home, funnel, production, stock:stockPage, inquiries, calc, orders, clients, tasks, docs, products, finance, reports, io, settings, payroll }[r];
+  const fn = { home, funnel, stock:stockPage, inquiries, calc, orders, clients, tasks, docs, products, finance, reports, io, settings, payroll }[r];
   const main = $('main');
   main.classList.remove('ui-enter');
   main.dataset.route = r;
@@ -839,7 +839,7 @@ async function home() {
         <a href="#orders" onclick="orderScope='late';orderStage='';orderQ=''">Просроченные заказы <b>${overdue.length}</b></a>
         <a href="#tasks">Задачи с истёкшим сроком <b>${overdueTasks.length}</b></a>
         <a href="#tasks">Открытые задачи <b>${openTasks.length}</b></a>
-        <a href="#production">В производстве <b>${inWork.filter(o=>['print','printing','fill'].includes(o.stage)).length}</b></a>
+        <a href="#funnel">В производстве <b>${inWork.filter(o=>['print','printing','fill'].includes(o.stage)).length}</b></a>
       </section>
     </div>
     ${payrollHomeCard(payrollData, payrollEco)}
@@ -893,7 +893,6 @@ async function funnel() {
   orderCache = orders;
   contactCache = contacts;
   $('main').innerHTML = `<div class="ph"><div><h2>Воронка продаж</h2><p>Заказы по этапам производства</p></div>${newOrderLink}</div>
-    <a class="workshop-link" href="#production">${lineIcon(ICON.production)}<span>Открыть производство</span></a>
     <a class="card inquiry-funnel-link" href="#inquiries"><div><strong>Заявки с сайта</strong><small>Калькулятор и форма связи</small></div><b id="iNewSummary"></b></a>
     <div class="board-tools">
       <label class="board-search" for="fSearch">
@@ -965,47 +964,6 @@ function bindBoardBatchToolbar() {
   bindReworkPanel();
 }
 
-const WORKSHOP_STAGES = ['print','printing','fill','ship'];
-let workshopStage = '';
-let workshopSearch = '';
-const workshopAttention = stage => stage === 'print' || stage === 'printing' || stage === 'fill';
-
-async function production() {
-  const ids = WORKSHOP_STAGES.join(',');
-  const orders = await q('orders','select=*&stage=in.('+ids+')&order=due_date.asc.nullslast,created_at.desc');
-  if (route !== 'production') return;
-  orderCache = orders;
-  $('main').innerHTML = `
-    <div class="ph workshop-heading"><div><h2>Производство</h2><p>Заказы от раскладки до отправки</p></div><a class="workshop-back" href="#funnel">Воронка</a></div>
-    <div class="card workshop-tools">
-      <label class="workshop-search">Поиск по производству<input id="workshopSearch" type="search" value="${esc(workshopSearch)}" placeholder="Номер, товар или покупатель"></label>
-      <label class="workshop-filter">Этап<select id="workshopStage" aria-label="Этап производства"><option value="">В работе</option>
-        ${WORKSHOP_STAGES.map(key=>`<option value="${key}"${workshopStage===key?' selected':''}>${stageName(key)}</option>`).join('')}
-      </select></label>
-      <div id="workshopCounts" class="workshop-counts" aria-live="polite"></div>
-    </div>
-    ${boardBatchToolbar()}
-    <section id="board" class="workshop-list" aria-label="Очередь производства"></section>`;
-  $('workshopSearch').addEventListener('input',event=>{workshopSearch=event.target.value;paintBoard();});
-  $('workshopStage').addEventListener('change',event=>{workshopStage=event.target.value;paintBoard();});
-  bindBoardBatchToolbar();
-  bindBoard($('board'));
-  paintBoard();
-}
-
-function paintWorkshop(board){
-  const needle=workshopSearch.trim().toLocaleLowerCase('ru-RU').replace(/^№\s*/, '');
-  const orders=orderCache.filter(order=>
-    (workshopStage ? order.stage===workshopStage : workshopAttention(order.stage))
-    && (!needle || [order.order_no,orderTitle(order),order.buyer_name].some(value=>String(value??'').toLocaleLowerCase('ru-RU').includes(needle))))
-    .sort((a,b)=>(a.due_date||'9999-12-31').localeCompare(b.due_date||'9999-12-31')||num(a.order_no)-num(b.order_no));
-  $('workshopCounts').innerHTML=`<span>Заказов <b>${orders.length}</b></span><span>Изделий <b>${orders.reduce((sum,o)=>sum+orderQuantity(o),0)}</b></span>`;
-  board.innerHTML=orders.length ? orders.map(boardCardHtml).join('') :
-    '<div class="card workshop-empty"><strong>Нет заказов</strong><span>Попробуйте выбрать другой этап или очистить поиск.</span></div>';
-  syncBoardBatch();
-  syncOliveSelects();
-}
-
 function filteredOrders() {
   const query = funnelQ.trim().toLocaleLowerCase('ru-RU');
   const orderNumber = query.replace(/^[№#]\s*/, '');
@@ -1056,10 +1014,10 @@ function boardCardHtml(order) {
       <span class="board-buyer">${esc(order.buyer_name || 'Покупатель не указан')}</span>
       <span class="board-card-bottom"><strong>${money(orderSum(order))}</strong><span class="board-manager" title="${esc(teamName(order.manager_id))}">${esc(teamName(order.manager_id))}</span></span>
     </button>
-    <select class="board-order-status" aria-label="Этап заказа ${esc(number)}" data-board-status>
+    <div class="board-stage-actions"><select class="board-order-status" aria-label="Этап заказа ${esc(number)}" data-board-status>
       ${ALL_STAGES.map(([key, text]) => `<option value="${key}"${key === order.stage ? ' selected' : ''}>${text}</option>`).join('')}
     </select>
-    ${route==='production'? `<button class="ghost workshop-files" type="button" data-workshop-files aria-label="Макеты ${esc(number)}">${lineIcon(ICON.upload)}<span>Макеты</span></button>` : ''}
+    <button class="ghost board-files" type="button" data-board-files title="Макеты" aria-label="Макеты ${esc(number)}">${lineIcon(ICON.upload)}</button></div>
   </article>`;
 }
 
@@ -1100,7 +1058,7 @@ function bindBoard(board) {
   board.addEventListener('click', event => {
     const stage = event.target.closest('[data-board-stage]')?.dataset.boardStage;
     if (stage) switchBoardStage(board, stage);
-    const files = event.target.closest('[data-workshop-files]');
+    const files = event.target.closest('[data-board-files]');
     if (files) {openOrderLayouts(files.closest('[data-board-order]').dataset.boardOrder,files);return;}
     const opener = event.target.closest('[data-open-board-order]');
     if (opener) openOrder(opener.closest('[data-board-order]').dataset.boardOrder, opener);
@@ -1198,7 +1156,7 @@ async function layoutStageBlock(order, target) {
 
 function syncBoardBatch() {
   const panel = $('boardBatch');
-  if ((route !== 'funnel' && route !== 'production') || !panel) return;
+  if (route !== 'funnel' || !panel) return;
   const toggle = $('boardBatchToggle');
   toggle.textContent = boardPicking ? 'Снять выбор' : 'Выбрать заказы';
   toggle.setAttribute('aria-pressed', String(boardPicking));
@@ -1263,11 +1221,6 @@ async function moveBoardBatch(ids, stage) {
       ? 'Подтверждён перенос: ' + moved + ' из ' + moving.length + '. Остальные не подтверждены. Обновите список перед повтором.'
       : 'Перенесено: ' + moved + ' · ' + stageName(stage) + '.';
     if (!failed && route === 'funnel' && matchMedia(BOARD_COMPACT).matches) boardStage = stage;
-    if (!failed && route === 'production' && WORKSHOP_STAGES.includes(stage) &&
-        (workshopStage || !workshopAttention(stage))) {
-      workshopStage=stage;
-      $('workshopStage').value=stage;
-    }
   } finally {
     boardBatchBusy = false;
     moving.forEach(order => pendingStageUpdates.delete(order.id));
@@ -1309,7 +1262,6 @@ async function setStage(id, stage) {
 
 function paintBoard({ animate = false, selectMatchingStage = false } = {}) {
   const board = $('board');
-  if (route === 'production' && board) {paintWorkshop(board);return;}
   if (route === 'funnel' && board) {
     const orders = filteredOrders();
     if (!boardStage || (selectMatchingStage && orders.length && !orders.some(order => order.stage === boardStage))) {
