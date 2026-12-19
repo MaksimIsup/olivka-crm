@@ -1155,7 +1155,7 @@ async function layoutStageBlock(order, target) {
   try {
     const files = await listOrderLayouts(order.id);
     if (files.some(file => Number(file.metadata?.size) > 0)) return '';
-    return 'Перед переходом в «' + stageName(target) + '» загрузите непустой макет через «Макеты заказа».';
+    return 'Перед переходом в «' + stageName(target) + '» загрузите непустой макет в карточке заказа или через «Макеты заказа».';
   } catch {
     return 'Не удалось проверить макет. Этап не изменён; попробуйте снова.';
   }
@@ -1338,6 +1338,7 @@ function renderOrderDrawer(o, isOwner, products, costs, tariff, opener, payrollS
     `<button id="${id}" type="button" class="ghost order-drawer-icon" ${order ? '' : 'disabled'}
       aria-label="${label}${order ? ' ' + esc(orderNo(order)) : ''}" title="${label}">${icon}</button>`;
   const missingStage = !ALL_STAGES.some(([key]) => key === o.stage);
+  const switching = !!$('modalBg')?.order;
   const drawer = openModal(`
     <form id="orderDrawerForm" class="order-drawer-form">
       <header class="order-drawer-header">
@@ -1358,6 +1359,7 @@ function renderOrderDrawer(o, isOwner, products, costs, tariff, opener, payrollS
         </div>
       </header>
       <div class="order-drawer-content">
+        <section class="order-drawer-section" aria-label="Макеты заказа">${layoutPanel()}</section>
         <section class="order-drawer-section" aria-labelledby="orderScheduleHeading">
           <h3 id="orderScheduleHeading">Статус и срок</h3>
           <div class="order-drawer-grid">
@@ -1426,6 +1428,7 @@ function renderOrderDrawer(o, isOwner, products, costs, tariff, opener, payrollS
       </footer>
     </form>`, { drawer: true, opener });
   if (!drawer) return;
+  if (switching) drawer.classList.add('order-switch');
   drawer.order = o;
 
   const form = $('orderDrawerForm');
@@ -1507,7 +1510,7 @@ function renderOrderDrawer(o, isOwner, products, costs, tariff, opener, payrollS
   $('mWorkPay').addEventListener('input',updateTotal);
 
   const readFields = () => JSON.stringify([...form.elements]
-    .filter(field => field.id && !field.disabled && !field.readOnly && field.matches('input, select, textarea'))
+    .filter(field => field.id && field.type !== "file" && !field.disabled && !field.readOnly && field.matches('input, select, textarea'))
     .map(field => [field.id, field.type === 'checkbox' ? field.checked : field.value]));
   const initialFields = readFields();
   const isDirty = () => readFields() !== initialFields;
@@ -1517,13 +1520,14 @@ function renderOrderDrawer(o, isOwner, products, costs, tariff, opener, payrollS
     return !isDirty() || confirm('В заказе есть несохранённые изменения. Закрыть без сохранения?');
   };
   const warnUnload = event => {
-    if (!session || !isDirty()) return;
+    if (!session || (!isDirty() && !drawer.dataset.layoutBusy)) return;
     event.preventDefault();
     event.returnValue = '';
   };
   window.addEventListener('beforeunload', warnUnload);
   drawer.afterClose = () => window.removeEventListener('beforeunload', warnUnload);
 
+  bindOrderLayouts(o.id,drawer);
   $('mOrderClose').addEventListener('click', () => closeModal());
   $('mQuote')?.addEventListener('click', () => {
     updateTotal();
@@ -1592,7 +1596,10 @@ async function saveOrderCard(id, catalogDesignRate) {
   try {
     const blocked = await layoutStageBlock(drawer.order, row.stage);
     if (blocked) {
-      if ($('modalBg') === drawer) showOrderDrawerError(blocked);
+      if ($('modalBg') === drawer) {
+        showOrderDrawerError(blocked);
+        $('layoutUpload').scrollIntoView({block:'center',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
+      }
       return;
     }
     const rows = await upd('orders', id, row);
@@ -2261,18 +2268,54 @@ function copyOrderLayoutImage(png) {
     throw new Error('Браузер не поддерживает автоматическое копирование изображений');
   return navigator.clipboard.write([new ClipboardItem({'image/png':png})]);
 }
+function layoutPanel(){
+  return `<div class="order-layout-panel">
+    <div class="layout-actions">
+      <button type="button" id="layoutUpload">${lineIcon(ICON.upload)} Загрузить дизайн</button>
+      <input id="layoutFiles" type="file" multiple hidden style="display:none!important" aria-label="Файлы дизайна">
+      <small>До 25 МБ на файл</small>
+    </div>
+    <p id="layoutHint" role="status" hidden></p><p id="layoutMessage" role="status" aria-live="polite"></p><div id="layoutList" class="order-layout-list"></div><div id="layoutCopyPreview" hidden style="display:none;border:1px solid var(--line,#ddd);border-radius:10px;padding:12px;gap:8px;"><img id="layoutCopyImage" alt="Макет для копирования" style="display:block;max-width:100%;max-height:210px;object-fit:contain;margin:auto;user-select:auto;-webkit-user-select:auto"><p class="muted">Если вставка не работает: правой кнопкой по картинке → «Копировать изображение».</p><button type="button" class="ghost" id="layoutCopyRetry">Скопировать ещё раз</button></div></div>`;
+}
+
 async function openOrderLayouts(id,opener) {
   const order=orderCache.find(o=>o.id===id);
   if(!order){toast('Заказ не найден',true);return;}
-  const modal=openModal(`<div class="order-layout-dialog"><div class="order-layout-heading"><h3>Макеты · ${esc(orderNo(order))}</h3><button type="button" class="order-icon-button" id="layoutClose" aria-label="Закрыть">${lineIcon(ICON.close)}</button></div><p class="muted">${esc(order.buyer_name||'')} · Файлы для оформления доставки</p><label class="order-layout-picker">Загрузить макет<input id="layoutFiles" type="file" multiple></label><p class="muted">До 25 МБ на файл. Оригиналы без сжатия.</p><button type="button" id="layoutUpload">${lineIcon(ICON.upload)} Загрузить выбранные файлы</button><p id="layoutMessage" role="status" aria-live="polite"></p><div id="layoutList" class="order-layout-list">Загрузка списка…</div><div id="layoutCopyPreview" hidden style="display:none;border:1px solid var(--line,#ddd);border-radius:10px;padding:12px;gap:8px;"><img id="layoutCopyImage" alt="Макет для копирования" style="display:block;max-width:100%;max-height:210px;object-fit:contain;margin:auto;user-select:auto;-webkit-user-select:auto"><p class="muted">Если вставка не работает: правой кнопкой по картинке → «Копировать изображение».</p><button type="button" class="ghost" id="layoutCopyRetry">Скопировать ещё раз</button></div></div>`,{opener});
+  const modal=openModal(`<div class="order-layout-dialog"><div class="order-layout-heading"><h3>Макеты · ${esc(orderNo(order))}</h3><button type="button" class="order-icon-button" id="layoutClose" aria-label="Закрыть">${lineIcon(ICON.close)}</button></div><p class="muted">${esc(order.buyer_name||'')} · Оригиналы без сжатия</p>${layoutPanel()}</div>`,{opener});
   if(!modal)return;
+  bindOrderLayouts(id,modal,opener);
+}
+function bindOrderLayouts(id,modal,opener){
   let busy=false,files=[],copyBlob=null,copyUrl=null;
   const active=()=>$('modalBg')===modal;
   const message=(value,bad=false)=>{if(active()){$('layoutMessage').textContent=value;$('layoutMessage').style.color=bad?'var(--bad)':'';}};
-  const setBusy=value=>{busy=value;if(active())modal.querySelectorAll('button,input').forEach(el=>el.disabled=value);};
-  modal.beforeClose=()=>!busy;
-  modal.afterClose=()=>{if(copyUrl)URL.revokeObjectURL(copyUrl);copyBlob=null;if(opener?.isConnected)opener.focus({preventScroll:true});};
-  $('layoutClose').onclick=()=>closeModal();
+  const before=modal.beforeClose,after=modal.afterClose;
+  const stage=modal.querySelector('#mStage');
+  let listed=false;
+  function hint(){
+    if(!stage||!active())return;
+    const required=listed && stage.value!==modal.order.stage && LAYOUT_REQUIRED_STAGES.has(stage.value) && !files.some(f=>Number(f.metadata?.size)>0);
+    $('layoutHint').hidden=!required;
+    $('layoutHint').textContent=required?'Для этапа «'+stageName(stage.value)+'» загрузите макет, затем нажмите «Сохранить».':'';
+  }
+  stage?.addEventListener('change',()=>{hint();$('mOrderError').hidden=true;});
+  let locked=[],version=0;
+  const setBusy=value=>{
+    busy=value;
+    if(!active())return;
+    if(value){
+      modal.dataset.layoutBusy='1';
+      locked=[...modal.querySelectorAll('.order-layout-panel button,.order-layout-panel input,#mOrderSave,#mOrderDelete,#mPreviousOrder,#mNextOrder')].filter(el=>!el.disabled);
+      locked.forEach(el=>el.disabled=true);
+    }else{
+      delete modal.dataset.layoutBusy;
+      locked.forEach(el=>el.disabled=false);
+      locked=[];
+    }
+  };
+  modal.beforeClose=()=>!busy&&(!before||before());
+  modal.afterClose=()=>{after?.();if(copyUrl)URL.revokeObjectURL(copyUrl);copyBlob=null;if(opener?.isConnected)opener.focus({preventScroll:true});};
+  if($('layoutClose'))$('layoutClose').onclick=()=>closeModal();
   function clearCopyPreview(){
     if(copyUrl)URL.revokeObjectURL(copyUrl);
     copyBlob=null;copyUrl=null;
@@ -2298,13 +2341,24 @@ async function openOrderLayouts(id,opener) {
     finally{setBusy(false);}
   };
   async function reload(){
-    files=await listOrderLayouts(id);
-    if(!active())return;
-    $('layoutList').innerHTML=files.length?files.map((f,i)=>`<div class="order-layout-file"><div><strong>${esc(layoutDecodeName(f.name))}</strong><small>${f.metadata?.size!=null?esc((Number(f.metadata.size)/1024/1024).toFixed(2)+' МБ'):''}</small></div>${canCopyLayoutImage(f)?`<button type="button" class="order-icon-button" data-layout-copy="${i}" title="Скопировать изображение" aria-label="Скопировать изображение">${lineIcon(ICON.copy)}</button>`:''}<button type="button" class="order-icon-button" data-layout-download="${i}" title="Скачать оригинал" aria-label="Скачать макет">${lineIcon(ICON.download)}</button>${me.role==='owner'?`<button type="button" class="order-icon-button order-delete-button" data-layout-delete="${i}" title="Удалить макет" aria-label="Удалить макет">${lineIcon(ICON.erase)}</button>`:''}</div>`).join(''):'<p class="muted">Макеты ещё не загружены</p>';
+    const seq=++version;
+    let result;
+    try{result=await listOrderLayouts(id);}
+    catch(e){
+      if(!active()||seq!==version)return;
+      $('layoutList').innerHTML='<button type="button" class="ghost">Повторить загрузку списка</button>';
+      $('layoutList').firstChild.onclick=()=>{if(!busy)reload().catch(()=>{});};
+      throw e;
+    }
+    if(!active()||seq!==version)return;
+    files=result;listed=true;hint();
+    $('layoutList').innerHTML=files.length?files.map((f,i)=>`<div class="order-layout-file"><div><strong>${esc(layoutDecodeName(f.name))}</strong><small>${f.metadata?.size!=null?esc((Number(f.metadata.size)/1024/1024).toFixed(2)+' МБ'):''}</small></div>${canCopyLayoutImage(f)?`<button type="button" class="order-icon-button" data-layout-copy="${i}" title="Скопировать изображение" aria-label="Скопировать изображение">${lineIcon(ICON.copy)}</button>`:''}<button type="button" class="order-icon-button" data-layout-download="${i}" title="Скачать оригинал" aria-label="Скачать макет">${lineIcon(ICON.download)}</button>${me.role==='owner'?`<button type="button" class="order-icon-button order-delete-button" data-layout-delete="${i}" title="Удалить макет" aria-label="Удалить макет">${lineIcon(ICON.erase)}</button>`:''}</div>`).join(''):'';
   }
-  $('layoutUpload').onclick=async()=>{
+  $('layoutUpload').onclick=()=>$('layoutFiles').click();
+  $('layoutFiles').onchange=async()=>{
     const selected=[...$('layoutFiles').files];
-    if(busy||!selected.length){message('Выберите файлы',true);return;}
+    $('layoutFiles').value='';
+    if(busy||!selected.length||modal.dataset.saving)return;
     if(selected.some(f=>!f.size||f.size>LAYOUT_LIMIT||layoutEncodeName(f.name).length>850)){message('Файл пустой, больше 25 МБ или слишком длинное имя',true);return;}
     setBusy(true);let uploaded=0;
     try{
@@ -2314,11 +2368,12 @@ async function openOrderLayouts(id,opener) {
         await layoutRequest('/object/'+LAYOUT_BUCKET+'/'+layoutPath(id,key),{method:'POST',headers:{'Content-Type':f.type||'application/octet-stream','x-upsert':'false'},body:f});
         uploaded++;
       }
-      $('layoutFiles').value='';
-      await reload();message('Загружено: '+uploaded);
+      if(!active())return;
+      await reload();message('Сохранено в заказе: '+uploaded);
+      if(active()&&$('mOrderError'))$('mOrderError').hidden=true;
     }catch(e){
       message('Загружено: '+uploaded+'. '+e.message,true);
-      if(uploaded){$('layoutFiles').value='';try{await reload();}catch{}}
+      if(uploaded && uploaded<selected.length && active()){try{await reload();}catch{}}
     }finally{setBusy(false);}
   };
   $('layoutList').onclick=async event=>{
@@ -2354,8 +2409,7 @@ async function openOrderLayouts(id,opener) {
       }
     }catch(e){message(e.message,true);}finally{setBusy(false);}
   };
-  setBusy(true);
-  try{await reload();}catch(e){if(active())$('layoutList').textContent='Хранилище недоступно. Проверьте настройку Supabase.';message(e.message,true);}finally{setBusy(false);}
+  reload().catch(()=>{});
 }
 
 async function removeRow(table, id) {
