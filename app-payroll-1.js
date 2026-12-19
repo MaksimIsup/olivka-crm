@@ -669,6 +669,13 @@ function calcOrder(p, qty, price, costs, designTotal = 0, includeDelivery = true
 }
 // Only an employee with the manager role earns commission and design pay.
 // The owner receives business profit; the owner's orders have no payroll expense.
+function orderOwnershipLabel(id) {
+  if (id && id === me?.user_id) return 'Мой заказ';
+  const role = orderAssigneeRole(id);
+  if (role === 'manager') return 'Заказ менеджера';
+  if (role === 'owner') return 'Заказ владельца';
+  return 'Не указано, чей заказ';
+}
 function orderAssigneeRole(id) {
   if (!id) return null;
   if (id === me?.user_id) return me.role;
@@ -1335,7 +1342,7 @@ function renderOrderDrawer(o, isOwner, products, costs, tariff, opener, payrollS
     <form id="orderDrawerForm" class="order-drawer-form">
       <header class="order-drawer-header">
         <div class="order-drawer-heading">
-          <div class="order-drawer-number">Заказ ${esc(orderNo(o))}</div>
+          <div class="order-drawer-number">Заказ ${esc(orderNo(o))}<span class="order-ownership">${orderOwnershipLabel(o.manager_id)}</span></div>
           <div class="order-drawer-controls">
             ${previous || next ? `<div class="order-drawer-neighbors" role="group" aria-label="Соседние заказы">
               ${neighborButton('mPreviousOrder', previous, 'Предыдущий заказ', lineIcon(ICON.previous))}
