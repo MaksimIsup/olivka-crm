@@ -24,7 +24,7 @@ function applyNewLayoutDefaults(product) {
   layout.disabled=!conf.configured;layout.required=!!conf.configured;
   layout.value=conf.configured?conf.qty:0;
   const hint=root.querySelector('.work-pay-layout-rate');
-  hint.textContent=conf.rate==null?'По тарифу товара.':money(conf.rate)+' за раскладку. На сумму заказа для клиента не влияет.';
+  hint.textContent=conf.rate==null?'По тарифу товара.':money(conf.rate)+' за шт.';
 }
 
 function orderWorkFields(prefix,isOwner,order={},snapshot=null,product=null) {
@@ -33,19 +33,19 @@ function orderWorkFields(prefix,isOwner,order={},snapshot=null,product=null) {
   const effectiveRate=oldRate??conf.rate;
   const configured=oldRate!=null || conf.configured;
   const hasRecipient=!!order.work_pay_recipient || orderAssigneeRole(workPayRecipient(order))==='manager';
-  const toggle=(label,key,enabled,visible=true)=>`<label class="work-pay-check" ${visible?'':'hidden'}><input id="${prefix}${key}" data-initial="${enabled}" type="checkbox" ${enabled?'checked':''} ${visible?'':'disabled'}>${label}</label>`;
+  const toggle=(label,key,enabled,visible=true)=>`<label class="work-pay-check" ${visible?'':'hidden'}><input id="${prefix}${key}" data-initial="${enabled}" type="checkbox" ${enabled?'checked':''} ${visible?'':'disabled'}><span>${label}<small id="${prefix}${key}Rate"></small></span><b id="${prefix}${key}Amount"></b></label>`;
   return `<fieldset class="work-pay-fields" id="${prefix}WorkPay" data-layout-configured="${configured}" data-layout-rate="${esc(effectiveRate??'')}" data-needs-recipient="${!hasRecipient}">
-    <legend>Работы и начисления менеджеру</legend>
+    <legend>Начисления менеджеру</legend>
     <div class="work-pay-row" ${configured?'':'hidden'}>
       <label>Количество раскладок<input id="${prefix}LayoutQty" data-initial="${esc(order.layout_qty ?? '')}" type="number" step="1" min="0" max="${workPayCountMax}" inputmode="numeric" value="${esc(count)}" ${configured?'required':'disabled'}></label>
-      <p class="muted work-pay-layout-rate">${effectiveRate==null?'По тарифу товара.':money(effectiveRate)+' за раскладку. На сумму заказа для клиента не влияет.'}</p>
+      <p class="muted work-pay-layout-rate">${effectiveRate==null?'По тарифу товара.':money(effectiveRate)+' за шт.'}</p>
     </div>
-    <p class="muted work-pay-layout-note" ${configured?'hidden':''}>Раскладка не настроена в карточке товара.</p>
+    <p class="muted work-pay-layout-note" ${configured?'hidden':''}></p>
     ${isOwner?`<div class="work-pay-flags">
-      ${toggle('Начислить за работу менеджера','PayFee',hasRecipient&&order.pay_fee!==false)}
-      ${toggle('Начислить за дизайн','PayDesign',hasRecipient&&order.pay_design!==false)}
-      ${toggle('Начислить за раскладку','PayLayout',hasRecipient&&(order.pay_layout ?? (oldRate!=null ? true : !!conf.pay)),configured)}
-    </div><p class="muted">Ставка дизайна берётся из товара. В заказе её не нужно вводить повторно.</p>`:'<p class="muted">При создании заказа работа, дизайн и раскладка начисляются автоматически по тарифам товара.</p>'}
+      ${toggle('Ведение заказа','PayFee',hasRecipient&&order.pay_fee!==false)}
+      ${toggle('Дизайн','PayDesign',hasRecipient&&order.pay_design!==false)}
+      ${toggle('Раскладка','PayLayout',hasRecipient&&(order.pay_layout ?? (oldRate!=null ? true : !!conf.pay)),configured)}
+    </div><p class="muted"></p>`:'<p class="muted">В новом заказе начисления автоматические.</p>'}
     <p class="work-pay-breakdown" id="${prefix}WorkPaySummary" aria-live="polite"></p>
   </fieldset>`;
 }
@@ -77,9 +77,9 @@ function getWorkPayFields(prefix,isOwner) {
 }
 function productLayoutFields(id,p) {
   return `<section class="product-group"><h4>Раскладка</h4><div class="form product-grid">
-    <label>Ставка за одну раскладку, ₽<input id="layoutRate_${id}" type="number" min="0" max="1000000" step="0.01" value="${esc(p.layout_pay_rate??'')}" placeholder="Пусто, если раскладки нет"></label>
-    <label>Раскладок по умолчанию<input id="layoutQty_${id}" type="number" min="0" max="100000" step="1" value="${esc(p.layout_pay_qty??0)}"></label>
-    <small class="muted">Пустая ставка отключает раскладку и сбрасывает количество. 0 ₽ — бесплатно. Сохранённые начисления не меняются.</small>
+    <label>За раскладку, ₽<input id="layoutRate_${id}" type="number" min="0" max="1000000" step="0.01" value="${esc(p.layout_pay_rate??'')}" placeholder="Отключено"></label>
+    <label>По умолчанию, шт.<input id="layoutQty_${id}" type="number" min="0" max="100000" step="1" value="${esc(p.layout_pay_qty??0)}"></label>
+    <small class="muted">Пусто — отключить. 0 ₽ — бесплатно.</small>
   </div></section>`;
 }
 function readProductLayoutFields(id) {
@@ -106,8 +106,29 @@ function showWorkPaySummary(prefix,order,base) {
   const target=$(prefix+'WorkPaySummary');
   if(!target) return;
   if(me?.role!=='owner'){target.textContent=''; return;}
+  const keys=['Fee','Design','Layout'];
+  for(const k of keys){
+    $(prefix+'Pay'+k+'Rate').textContent='';
+    $(prefix+'Pay'+k+'Amount').textContent='';
+  }
   if(!order||!base){target.textContent='Проверьте количество и цены.';return;}
-  if(orderAssigneeRole(workPayRecipient(order))!=='manager'){target.textContent='Менеджеру пока ничего не начисляется.';return;}
   const p=workPayPreview(order,base);
-  target.textContent='Предварительно: работа '+money(p.fee)+' · дизайн '+money(p.design)+' · раскладка '+money(p.layout)+' · всего '+money(p.total);
+  const fees=[],designs=[];
+  orderLines(order).forEach((line,i)=>{
+    const product=base.products?.find(x=>x.id===line.product_id);
+    const snap=orderLineSnapshot(base.snapshot,line,i);
+    const bySource=order.customer_source&&product?.manager_inbound_percent!=null&&product?.manager_found_percent!=null;
+    const type=snap?.fee_type??(bySource?'percent':product?.manager_fee_type);
+    const value=snap?.fee_rate??(bySource?(order.customer_source==='found'?product.manager_found_percent:product.manager_inbound_percent):product?.manager_fee_value);
+    if(value!=null)fees.push(type==='percent'?num(value)+'% × '+money(lineSum(line)):num(line.qty)+' × '+money(value));
+    const rate=(i===0?order.manager_design_rate_input:null)??snap?.design_rate??product?.design_price;
+    if(rate!=null&&(!i||num(line.design_qty)))designs.push(num(line.design_qty)+' × '+money(rate));
+  });
+  const formulas=[fees.join(' + '),designs.join(' + '),num(order.layout_qty)+' × '+money(order.layout_preview_rate)];
+  const amounts=[p.fee,p.design,p.layout];
+  keys.forEach((k,i)=>{
+    $(prefix+'Pay'+k+'Rate').textContent=formulas[i]||'Ставка не задана';
+    $(prefix+'Pay'+k+'Amount').textContent=money(amounts[i]);
+  });
+  target.innerHTML='<span>Итого менеджеру</span><strong>'+esc(money(p.total))+'</strong>';
 }
