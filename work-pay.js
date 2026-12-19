@@ -120,10 +120,14 @@ function showWorkPaySummary(prefix,order,base) {
     const bySource=order.customer_source&&product?.manager_inbound_percent!=null&&product?.manager_found_percent!=null;
     const type=snap?.fee_type??(bySource?'percent':product?.manager_fee_type);
     const value=snap?.fee_rate??(bySource?(order.customer_source==='found'?product.manager_found_percent:product.manager_inbound_percent):product?.manager_fee_value);
-    if(value!=null)fees.push(type==='percent'?num(value)+'% × '+money(lineSum(line)):num(line.qty)+' × '+money(value));
+    if(num(value)>0)fees.push(type==='percent'?num(value)+'% × '+money(lineSum(line)):num(line.qty)+' × '+money(value));
     const rate=(i===0?order.manager_design_rate_input:null)??snap?.design_rate??product?.design_price;
     if(rate!=null&&(!i||num(line.design_qty)))designs.push(num(line.design_qty)+' × '+money(rate));
   });
+  const feeField=$(prefix+'PayFee');
+  const available=fees.length>0;
+  feeField.closest('label').hidden=!available;
+  if(!available&&prefix==='c')feeField.checked=false;
   const formulas=[fees.join(' + '),designs.join(' + '),num(order.layout_qty)+' × '+money(order.layout_preview_rate)];
   const amounts=[p.fee,p.design,p.layout];
   keys.forEach((k,i)=>{

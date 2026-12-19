@@ -2624,7 +2624,7 @@ function readTierFields(id){
   if(use&&(!tiers.length||tiers[0].min!==1||tiers.some((t,i)=>!Number.isInteger(t.min)||t.min<1||t.min>2147483647||!Number.isFinite(t.price)||t.price<=0||t.price>1000000000||Math.abs(t.price*100-Math.round(t.price*100))>0.00001||(i>0&&tiers[i-1].min===t.min)))){
     toast('Сетка цен: первый тираж 1, границы уникальны, цены положительны.',true);return null;
   }
-  const enabled=$('sourceMode_'+id).checked;
+  const enabled=$('handling_'+id).checked&&$('sourceMode_'+id).checked;
   const inbound=$('inbound_'+id).valueAsNumber,found=$('found_'+id).valueAsNumber;
   if(enabled&&(!Number.isFinite(inbound)||!Number.isFinite(found)||inbound<0||inbound>100||found<0||found>100)){toast('Укажите оба процента от 0 до 100.',true);return null;}
   return {price_tiers:tiers,manager_inbound_percent:enabled?inbound:null,manager_found_percent:enabled?found:null,...(use?{sale_price:tiers[0].price}:{})};
@@ -2642,6 +2642,9 @@ function websiteCatalogField(id,p,available) {
     <option value="business"${p.website_section==='business'?' selected':''}>Для бизнеса</option>
     <option value="pets"${p.website_section==='pets'?' selected':''}>Подарки по фото</option>
   </select><small class="muted">${p.active===false?'Товар в архиве и скрыт с сайта.':'После сохранения название, цена и тиражи обновятся на сайте.'}</small></label>`;
+}
+function hasHandlingFee(p){
+ return (p.manager_inbound_percent!=null&&p.manager_found_percent!=null)||num(p.manager_fee_value)>0;
 }
 function syncFeeUnit(el){
   el.closest('.product-group').querySelector('[data-fee-unit]').textContent=el.value==='percent'?'Ставка, %':'За штуку, ₽';
@@ -2667,7 +2670,9 @@ function productFields(id, p, tierEnabled=false, websiteEnabled=false) {
       <label>Доставка, ₽${nf('pd_' + id, p.delivery_cost)}</label>
       <label>Реклама, %${nf('pa_' + id, p.ad_percent)}</label>
     </div></section>
-    <section class="product-group"><h4>${lineIcon(ICON.reports)}<span>Менеджеру за ведение заказа</span></h4><div class="form product-grid">
+    <section class="product-group"><h4>${lineIcon(ICON.reports)}<span>Менеджеру за ведение заказа</span></h4>
+      <label class="source-toggle handling-enable"><input type="checkbox" id="handling_${id}" aria-controls="handlingFields_${id}" onchange="document.getElementById(this.getAttribute('aria-controls')).hidden=!this.checked" ${hasHandlingFee(p)?'checked':''}>Оплачивать ведение заказа</label>
+      <div class="form product-grid handling-fields" id="handlingFields_${id}" ${hasHandlingFee(p)?'':'hidden'}>
       
       <label>Способ расчёта<select onchange="syncFeeUnit(this)" id="pt_${id}"><option value="fixed"${p.manager_fee_type !== 'percent' ? ' selected' : ''}>₽ за шт.</option><option value="percent"${p.manager_fee_type === 'percent' ? ' selected' : ''}>% от сделки</option></select></label>
       <label><span data-fee-unit>${p.manager_fee_type==="percent"?"Ставка, %":"За штуку, ₽"}</span>${nf('pv_' + id, p.manager_fee_value)}</label>
@@ -2678,6 +2683,17 @@ function productFields(id, p, tierEnabled=false, websiteEnabled=false) {
 function readProductFields(id) {
   const designPrice = $('pg_' + id);
   const pricing=readTierFields(id);if(pricing===null)return null;
+  const handling=$('handling_'+id).checked;
+  const bySource=handling&&$('sourceMode_'+id)?.checked;
+  const value=num($('pv_'+id).value);
+  if(handling&&!bySource&&(!Number.isFinite(value)||value<=0||($('pt_'+id).value==='percent'&&value>100))){
+    toast('Укажите ставку больше нуля. Процент не может превышать 100.',true);
+    $('pv_'+id).focus();return null;
+  }
+  if(!handling){
+    pricing.manager_inbound_percent=null;
+    pricing.manager_found_percent=null;
+  }
   const layout=readProductLayoutFields(id);if(layout===null)return null;
   const website=$('websiteSection_'+id);
   if(website?.value && !((pricing.sale_price ?? $('ps_'+id).valueAsNumber)>0)){toast('Для публикации на сайте укажите цену больше нуля.',true);return null;}
@@ -2690,7 +2706,7 @@ function readProductFields(id) {
     delivery_cost: num($('pd_' + id).value),
     ad_percent: num($('pa_' + id).value),
     manager_fee_type: $('pt_' + id).value,
-    manager_fee_value: num($('pv_' + id).value),
+    manager_fee_value: handling?value:0,
     ...pricing,
     ...layout,
     ...(website?{website_section:website.value||null}:{})
@@ -2700,7 +2716,7 @@ let expandedProducts = new Set();
 function payCaption(p) {
  const fee=p.manager_inbound_percent!=null&&p.manager_found_percent!=null?
    p.manager_inbound_percent+'% / '+p.manager_found_percent+'%':p.manager_fee_type==='percent'?num(p.manager_fee_value)+'%':money(p.manager_fee_value)+'/шт.';
- return ['Ведение · '+fee,p.design_price!=null?'Дизайн · '+money(p.design_price):'',p.layout_pay_rate!=null?'Раскладка · '+money(p.layout_pay_rate):''].filter(Boolean).map(x=>'<span>'+esc(x)+'</span>').join('');
+ return [hasHandlingFee(p)?'Ведение · '+fee:'Без оплаты ведения',p.design_price!=null?'Дизайн · '+money(p.design_price):'',p.layout_pay_rate!=null?'Раскладка · '+money(p.layout_pay_rate):''].filter(Boolean).map(x=>'<span>'+esc(x)+'</span>').join('');
 }
 function productCard(p, costs, tierEnabled=false, websiteEnabled=false) {
   const list = costs.filter(c => c.product_id === p.id);

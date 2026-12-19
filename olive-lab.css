@@ -278,3 +278,8 @@ body :is(button,a,input,select,textarea):focus-visible{outline:2px solid #89a558
 #main .product-group .product-grid label:has(>[id^=layoutRate_]){grid-column:auto!important}
 }
 }
+@layer olivka {
+#main .product-group .handling-enable{display:flex!important;flex-direction:row!important;align-items:center!important;gap:8px!important;cursor:pointer!important;min-height:32px!important;margin:0!important}
+#main .product-group .handling-fields:not([hidden]){margin-top:7px!important}
+#main .product-group .handling-fields[hidden],#main .work-pay-fields .work-pay-flags label[hidden],#modalBg .work-pay-fields .work-pay-flags label[hidden]{display:none!important}
+}
