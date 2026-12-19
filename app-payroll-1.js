@@ -4,18 +4,17 @@ const KEY = C.supabaseKey, SB = C.supabaseUrl;
 const SESSION_KEY = 'olivkaCrm2Session';
 const STAGES = [
   ['new', 'Новый заказ', '#577d9c'],
-  ['layout', 'Подготовка макета', '#a3752e'],
   ['approval', 'Согласование макета', '#557d9c'],
-  ['revisions', 'Правки', '#bb7548'],
   ['print', 'Разложен', '#795ba6'],
   ['printing', 'Печать', '#367c81'],
   ['fill', 'Заливка', '#a95478'],
-  ['ship', 'Отправка', '#4e8156']
+  ['ship', 'Отправлен', '#4e8156'],
+  ['completed', 'Завершён', '#367758']
 ];
 const ALL_STAGES = [...STAGES, ['cancelled', 'Отменён', '#777f71']];
 const SC = Object.fromEntries(ALL_STAGES.map(s => [s[0], s[2]]));
 const SL = Object.fromEntries(ALL_STAGES.map(s => [s[0], s[1]]));
-const DONE = 'ship';
+const DONE = 'completed';
 const SEG = ['B2C', 'B2B'];
 
 const ICON = {
@@ -152,6 +151,7 @@ function orderContactPhone(raw) {
 function orderConversationHref(raw) {
   const clean = String(raw ?? '').trim();
   if (!clean || /[\s\\]/.test(clean) || orderContactPhone(clean)) return '';
+  if (/^@[a-zA-Z0-9_]{3,32}$/.test(clean)) return 'https://t.me/'+clean.slice(1);
   const explicit = /^https?:\/\//i.test(clean);
   if (!explicit && !/^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}(?=\/|[?#]|$)/i.test(clean)) return '';
   try {
@@ -168,7 +168,7 @@ async function loadOrderBuyerContact(order) {
     : [];
   const [[contact], [inquiry]] = await Promise.all([contactPromise, inquiryPromise]);
   return {
-    phone: [contact?.phone, order.buyer_link, inquiry?.customer_contact].map(orderContactPhone).find(Boolean) || '',
+    phone: [order.buyer_phone, contact?.phone, order.buyer_link, inquiry?.customer_contact].map(orderContactPhone).find(Boolean) || '',
     link: [contact?.link, inquiry?.customer_contact].find(value => orderConversationHref(value)) || ''
   };
 }
@@ -663,9 +663,7 @@ function orderLineEconomics(o, products, costs, snapshot = null, preview = false
       const feeType = snapshot?.fee_type ?? (sourceRates?'percent':product?.manager_fee_type);
       const feeRate = num(snapshot?.fee_rate ?? (sourceRates?(o.customer_source==='found'?product.manager_found_percent:product.manager_inbound_percent):product?.manager_fee_value));
       fee = round(feeType === 'percent' ? e.amount * feeRate / 100 : num(o.qty) * feeRate);
-      const designRate = o.design_included
-        ? (snapshot?.design_rate ?? product?.design_price)
-        : (o.design_price_per_unit ?? snapshot?.design_rate ?? product?.design_price);
+      const designRate = snapshot?.design_rate ?? product?.design_price ?? o.design_price_per_unit;
       designPay = round(num(o.design_qty) * num(designRate));
     }
   }
@@ -1150,13 +1148,9 @@ function animateBoardMove(board, before) {
   ));
 }
 
-const LAYOUT_RULE_START = "2026-12-18T21:21:00Z"; // Set to the actual rollout instant (ISO UTC) in the release build.
-const LAYOUT_REQUIRED_STAGES = new Set(['print','printing','fill','ship']);
+const LAYOUT_REQUIRED_STAGES = new Set(['print','printing','fill','ship','completed']);
 async function layoutStageBlock(order, target) {
   if (!order || order.stage === target || !LAYOUT_REQUIRED_STAGES.has(target)) return '';
-  const start = Date.parse(LAYOUT_RULE_START);
-  const created = Date.parse(order.created_at);
-  if (!Number.isFinite(start) || !Number.isFinite(created) || created < start) return '';
   try {
     const files = await listOrderLayouts(order.id);
     if (files.some(file => Number(file.metadata?.size) > 0)) return '';
@@ -1486,7 +1480,7 @@ function renderOrderDrawer(o, isOwner, products, costs, tariff, opener, payrollS
     $('mTierPrice').value=unitPrice??'';$('mTierHint').textContent=tierHint(o.price_tier_snapshot,qtyField.valueAsNumber,o.price_per_unit);
     const work=getWorkPayFields('m',isOwner);
     const updated = { ...o, ...work.payload, manager_design_rate_input:payrollSnapshot?.manager_design_override, layout_preview_rate:work.previewRate, qty: qtyField.valueAsNumber, price_per_unit:unitPrice,design_qty: designQty, design_price_per_unit: rate, design_included: designIncluded,extra_items:extras.items };
-    const valid = extras.valid && qtyField.validity.valid && designQtyField.validity.valid &&
+    const valid = work.valid && extras.valid && qtyField.validity.valid && designQtyField.validity.valid &&
       (!toggle.checked || (rate != null && !Number.isNaN(rate) && (!priceField || priceField.validity.valid)));
     quoteDraft = valid ? updated : null;
     $('mOrderTotal').textContent = valid ? money(orderSum(updated)) : '—';
@@ -1783,7 +1777,7 @@ async function calc() {
   const isOwner = me.role === 'owner';
   const [products, contacts, productDetails, costs, extraEnabled, inquiryRows] = await Promise.all([
     pricedCatalog(),
-    q('contacts', 'select=id,name,link&order=name'),
+    q('contacts', 'select=id,name,link,phone&order=name'),
     isOwner ? q('products', 'select=*') : [],
     isOwner ? q('product_costs', 'select=*') : [],supportsOrderExtras(),
     inquiryId?q('website_inquiries','select=id,status,customer_name,customer_contact,message,product_id,product_name,quantity,estimate&id=eq.'+inquiryId):[]
@@ -1819,6 +1813,7 @@ async function calc() {
               <label for="cBuyer"><span class="field-caption">Имя или компания <span class="required-mark" aria-hidden="true"></span></span><input id="cBuyer" name="buyer" required placeholder="Как обращаться к клиенту" aria-describedby="cBuyerError"></label>
               <p class="editor-field-error" id="cBuyerError" hidden></p>
             </div>
+            <label>Телефон<input type="tel" name="buyerPhone" autocomplete="tel" placeholder="+7 …"></label>
             <label>Ссылка на переписку<input name="link" inputmode="url" autocomplete="off" placeholder="t.me/… или vk.com/…"></label>
           </div>
         </section>
@@ -1881,7 +1876,8 @@ async function calc() {
     help.textContent='Проверьте контакт, тираж и срок перед сохранением.'+(inquiry.estimate==null?'':' Оценка на сайте: '+money(inquiry.estimate)+'.');
     heading.querySelector('div').append(help);
     fields.buyer.value=inquiry.customer_name;
-    fields.link.value=inquiryContactLink(inquiry.customer_contact);
+    fields.buyerPhone.value=orderContactPhone(inquiry.customer_contact);
+    fields.link.value=fields.buyerPhone.value?'':inquiryContactLink(inquiry.customer_contact);
     const info=['Заявка с сайта','Контакт: '+inquiry.customer_contact];
     if(inquiry.product_name)info.push(inquiry.product_name+' × '+inquiry.quantity+(inquiry.estimate==null?'':' · по калькулятору '+money(inquiry.estimate)));
     if(inquiry.message)info.push(inquiry.message);
@@ -1975,9 +1971,11 @@ async function calc() {
     if (contact) {
       fields.buyer.value = contact.name || '';
       fields.link.value = contact.link || '';
+      fields.buyerPhone.value=contact.phone||'';
     }
     updateField(fields.buyer);
   });
+  fields.buyerPhone.addEventListener('input',()=>fields.buyerPhone.setCustomValidity(''));
   fields.buyer.addEventListener('input', () => updateField(fields.buyer));
   fields.due.addEventListener('input', () => updateField(fields.due));
   fields.product.addEventListener('change', () => {applyNewLayoutDefaults(selectedProduct());updateSummary();});
@@ -2015,6 +2013,9 @@ async function calc() {
     if (submit.disabled) return;
     attemptedSubmit = true;
     updateSummary();
+    if(fields.buyerPhone.value.trim()&&!orderContactPhone(fields.buyerPhone.value)){
+      fields.buyerPhone.setCustomValidity('Проверьте номер телефона');fields.buyerPhone.reportValidity();return;
+    }
     validatedFields.forEach(updateField);
     const invalid = validatedFields.find(field => !field.disabled && !field.validity.valid);
     if (invalid) {
@@ -2036,7 +2037,7 @@ async function calc() {
         qty: fields.qty.valueAsNumber, price_per_unit: Number(tierPrice(product.price_tiers,fields.qty.valueAsNumber,product.sale_price)),
         design_qty: fields.design.checked ? designQty.valueAsNumber : 0,
         due_date: fields.due.value || null, buyer_name: fields.buyer.value.trim(),
-        buyer_link: fields.link.value.trim(), contact_id: fields.contact.value || null,
+        buyer_phone:fields.buyerPhone.value.trim()||null, buyer_link: fields.link.value.trim(), contact_id: fields.contact.value || null,
         note: fields.note.value.trim(), stage: 'new', manager_id:me.user_id,
         ...work.payload,
         ...(isOwner&&!$('cClientDesign').disabled&&$('cClientDesign').value!==''?{design_price_per_unit:$('cClientDesign').valueAsNumber}:{}),
