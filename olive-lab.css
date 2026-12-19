@@ -44,7 +44,7 @@ body :is(button,a,input,select,textarea):focus-visible{outline:2px solid #89a558
 #nav a:is(:hover,.on){background:#d9e9ae!important;color:#21341e!important}
 #nav a::before,#nav a::after{display:none!important}
 #nav a svg{color:inherit!important;width:18px!important;height:18px!important}
-#nav a:is([data-r=production],[data-r=payroll],[data-r=io]){margin-top:7px!important}
+#nav a:is([data-r=stock],[data-r=payroll],[data-r=io]){margin-top:7px!important}
 #nav a[data-r=calc]:not(.on){color:#d9e9ae!important;background:#ffffff0b!important}
 .side .side-foot{margin-top:auto!important;background:none!important;border-top:1px solid #ffffff21!important;border-radius:0!important;padding:12px 6px 0!important}
 .side :is(#who,#whoRole){color:#e2eadb!important}
@@ -297,3 +297,8 @@ body :is(button,a,input,select,textarea):focus-visible{outline:2px solid #89a558
 }
 @media(prefers-reduced-motion:reduce){#appSidebar,body.menu-open #appSidebar{transition:none!important}}
 }
+
+.board-stage-actions{display:grid;grid-template-columns:minmax(0,1fr) 36px;gap:5px;align-items:center;min-width:0}
+.board-stage-actions .board-files{display:grid;place-items:center;width:36px;min-width:0;height:38px;min-height:0;padding:0;border-radius:10px}
+.board-stage-actions .olive-select{min-width:0;width:100%}
+@media(max-width:767px){.board-stage-actions{grid-template-columns:minmax(0,1fr) 44px}.board-stage-actions .board-files{width:44px;height:44px}}
