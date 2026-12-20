@@ -336,7 +336,7 @@ function buildNav() {
 }
 function quickFind(){
   if(!me||$('modalBg')||document.body.classList.contains('menu-open'))return;
-  const dialog=openModal(`<div class="quick-find"><div class="ch"><h3>Поиск по CRM</h3><button class="ghost" aria-label="Закрыть" onclick="closeModal()">${lineIcon(ICON.close)}</button></div><input type="search" id="findText" aria-label="Поиск" placeholder="Номер, клиент, телефон или раздел"><div id="findResults"></div></div>`);
+  const dialog=openModal(`<div class="quick-find"><div class="ch"><h3>Поиск по CRM</h3><button class="ghost" aria-label="Закрыть" onclick="closeModal()">${lineIcon(ICON.close)}</button></div><input type="search" id="findText" aria-label="Поиск" placeholder="Номер, город, клиент, телефон или раздел"><div id="findResults"></div></div>`);
   if(!dialog)return;
   const input=$('findText'),list=$('findResults');
   let orders=[],contacts=[];
@@ -345,8 +345,8 @@ function quickFind(){
     const hit=values=>values.some(v=>String(v||'').toLowerCase().includes(query));
     const links=ALL_SECTIONS.filter(canSee).filter(([k,l])=>hit([sectionLabel(k,l),k==='clients'?'Клиенты':''])).map(([k,l])=>[sectionLabel(k,l),()=>{closeModal();location.hash=k}]);
     if(query){
-      for(const o of orders.filter(x=>hit([x.buyer_name,x.buyer_link,x.order_no,x.product_name])||digits.length>=4&&String(x.buyer_phone||'').replace(/\D/g,'').includes(digits)).slice(0,8))
-        links.push([orderNo(o)+' · '+(o.buyer_name||o.product_name),()=>{closeModal();openOrder(o.id,$('quickSearch'))}]);
+      for(const o of orders.filter(x=>hit([x.buyer_name,x.buyer_link,x.delivery_city,x.order_no,x.product_name])||digits.length>=4&&String(x.buyer_phone||'').replace(/\D/g,'').includes(digits)).slice(0,8))
+        links.push([orderNo(o)+' · '+(o.buyer_name||o.product_name)+(o.delivery_city?' · '+o.delivery_city:''),()=>{closeModal();openOrder(o.id,$('quickSearch'))}]);
       for(const c of contacts.filter(x=>hit([x.name,x.link])||digits.length>=4&&String(x.phone||'').replace(/\D/g,'').includes(digits)).slice(0,6))
         links.push(['Клиент · '+c.name,()=>{closeModal();contactCache=contacts;openContact(c.id)}]);
     }
@@ -354,7 +354,7 @@ function quickFind(){
     for(const [text,fn] of links){const b=document.createElement('button');b.type='button';b.textContent=text;b.onclick=fn;list.append(b)}
   };
   input.oninput=draw;input.onkeydown=e=>{if(e.key==='Enter')list.querySelector('button')?.click()};draw();input.focus();
-  Promise.all([q('orders','select=id,order_no,buyer_name,buyer_phone,buyer_link,product_name&order=created_at.desc'),q('contacts','select=*&order=name')]).then(data=>{
+  Promise.all([q('orders','select=id,order_no,buyer_name,buyer_phone,buyer_link,delivery_city,product_name&order=created_at.desc'),q('contacts','select=*&order=name')]).then(data=>{
     if(dialog.isConnected){[orders,contacts]=data;draw()}
   }).catch(()=>{if(dialog.isConnected)toast('Не удалось загрузить заказы и контакты',true)});
 }
@@ -710,6 +710,7 @@ function orderLineEconomics(o, products, costs, snapshot = null, preview = false
   return e;
 }
 const stageName = k => SL[k] || k;
+const deliveryCity = value => String(value ?? '').trim().replace(/\s+/g,' ') || null;
 const orderNo = o => (o.order_no != null ? '№ ' + o.order_no : '№ —');
 const designSum = o => o.design_included ? 0 : num(o.design_qty) * num(o.design_price_per_unit);
 const orderExtras = o => Array.isArray(o.extra_items) ? o.extra_items : [];
@@ -904,7 +905,7 @@ async function funnel() {
     <div class="board-tools">
       <label class="board-search" for="fSearch">
         ${lineIcon(ICON.search)}
-        <input id="fSearch" type="search" aria-label="Поиск заказов" placeholder="Номер, товар или покупатель" value="${esc(funnelQ)}">
+        <input id="fSearch" type="search" aria-label="Поиск заказов" placeholder="Номер, город, товар или покупатель" value="${esc(funnelQ)}">
       </label>
       <div class="seg" role="group" aria-label="Заказы по ответственному">
         <button type="button" class="${funnelMine ? '' : 'on'}" aria-pressed="${!funnelMine}" data-funnel-mine="false">Все заказы</button>
@@ -976,7 +977,7 @@ function filteredOrders() {
   const orderNumber = query.replace(/^[№#]\s*/, '');
   return orderCache.filter(order => boardStageOrder.has(order.stage)
     && (!funnelMine || order.manager_id === me.user_id)
-    && (!query || [orderTitle(order), order.buyer_name].some(value =>
+    && (!query || [orderTitle(order), order.buyer_name, order.delivery_city].some(value =>
       String(value || '').toLocaleLowerCase('ru-RU').includes(query))
       || (orderNumber && String(order.order_no ?? '').includes(orderNumber))))
     .sort((a, b) => boardStageOrder.get(a.stage) - boardStageOrder.get(b.stage)
@@ -1018,7 +1019,7 @@ function boardCardHtml(order) {
       ${dateText && tone && deadlineLabel ? `<span class="board-deadline ${esc(tone)}">${esc(deadlineLabel)}</span>` : ''}
       ${orderCreatedBadge(order)}
       <span class="board-order-title">${esc(title)} <span class="board-order-quantity">× ${esc(orderQuantity(order))}</span></span>
-      <span class="board-buyer">${esc(order.buyer_name || 'Покупатель не указан')}</span>
+      <span class="board-buyer">${esc(order.buyer_name || 'Покупатель не указан')}${order.delivery_city ? ' · '+esc(order.delivery_city) : ''}</span>
       <span class="board-card-bottom"><strong>${money(orderSum(order))}</strong><span class="board-manager" title="${esc(teamName(order.manager_id))}">${esc(teamName(order.manager_id))}</span></span>
     </button>
     <div class="board-stage-actions"><select class="board-order-status" aria-label="Этап заказа ${esc(number)}" data-board-status>
@@ -1375,6 +1376,7 @@ function renderOrderDrawer(o, isOwner, products, costs, tariff, opener, payrollS
           <h3 id="orderCustomerHeading">Покупатель</h3>
           <div class="order-drawer-grid">
             <label class="copy-field">Имя или компания<span class="copy-row"><input id="mBuyer" value="${esc(o.buyer_name || '')}"><button type="button" class="copy-btn" title="Скопировать" aria-label="Скопировать покупателя" onclick="copyField('mBuyer')">${lineIcon(ICON.copy)}</button></span></label>
+            <label class="copy-field">Город<span class="copy-row"><input id="mDeliveryCity" maxlength="120" autocomplete="off" placeholder="Город получателя" value="${esc(o.delivery_city || '')}"><button type="button" class="copy-btn" aria-label="Скопировать город" onclick="copyField('mDeliveryCity')">${lineIcon(ICON.copy)}</button></span></label>
             <label class="copy-field"><span id="mBuyerLinkLabel">Ссылка на переписку</span><span class="copy-row"><input id="mLink" value="${esc(o.buyer_link || '')}" placeholder="t.me/…, vk.com/…" spellcheck="false" autocapitalize="off" autocorrect="off"><button type="button" class="copy-btn" title="Скопировать" id="mBuyerLinkCopy" aria-label="Скопировать ссылку" onclick="copyField('mLink', true)">${lineIcon(ICON.copy)}</button></span></label>
             ${buyerContact.phone ? '<label class="copy-field">Телефон<span class="copy-row"><input id="mBuyerPhone" value="'+esc(buyerContact.phone)+'" readonly><button type="button" class="copy-btn" title="Скопировать" aria-label="Скопировать телефон" onclick="copyField(\'mBuyerPhone\')">'+lineIcon(ICON.copy)+'</button></span></label>' : ''}
             ${buyerContact.link ? '<label id="mLinkedBuyerLinkRow" class="copy-field" hidden>Ссылка из контакта<span class="copy-row"><input id="mLinkedBuyerLink" value="'+esc(buyerContact.link)+'" readonly><button type="button" class="copy-btn" title="Скопировать" aria-label="Скопировать ссылку контакта" onclick="copyField(\'mLinkedBuyerLink\', true)">'+lineIcon(ICON.copy)+'</button></span></label>' : ''}
@@ -1575,6 +1577,7 @@ async function saveOrderCard(id, catalogDesignRate) {
     design_qty: design ? $('mDesignQty').valueAsNumber : 0,
     due_date: $('mDue').value || null,
     buyer_name: $('mBuyer').value.trim(),
+    delivery_city: deliveryCity($('mDeliveryCity').value),
     buyer_link: $('mLink').value.trim(),
     note: $('mNote').value.trim()
   };
@@ -1815,6 +1818,7 @@ async function calc() {
               <label for="cBuyer"><span class="field-caption">Имя или компания <span class="required-mark" aria-hidden="true"></span></span><input id="cBuyer" name="buyer" required placeholder="Как обращаться к клиенту" aria-describedby="cBuyerError"></label>
               <p class="editor-field-error" id="cBuyerError" hidden></p>
             </div>
+            <label>Город<input name="deliveryCity" maxlength="120" autocomplete="off" placeholder="Город получателя"></label>
             <label>Телефон<input type="tel" name="buyerPhone" autocomplete="tel" placeholder="+7 …"></label>
             <label>Ссылка на переписку<input name="link" inputmode="url" autocomplete="off" placeholder="t.me/… или vk.com/…"></label>
           </div>
@@ -2039,7 +2043,7 @@ async function calc() {
         qty: fields.qty.valueAsNumber, price_per_unit: Number(tierPrice(product.price_tiers,fields.qty.valueAsNumber,product.sale_price)),
         design_qty: fields.design.checked ? designQty.valueAsNumber : 0,
         due_date: fields.due.value || null, buyer_name: fields.buyer.value.trim(),
-        buyer_phone:fields.buyerPhone.value.trim()||null, buyer_link: fields.link.value.trim(), contact_id: fields.contact.value || null,
+        delivery_city: deliveryCity(fields.deliveryCity.value), buyer_phone:fields.buyerPhone.value.trim()||null, buyer_link: fields.link.value.trim(), contact_id: fields.contact.value || null,
         note: fields.note.value.trim(), stage: 'new', manager_id:me.user_id,
         ...work.payload,
         ...(isOwner&&!$('cClientDesign').disabled&&$('cClientDesign').value!==''?{design_price_per_unit:$('cClientDesign').valueAsNumber}:{}),
@@ -2073,7 +2077,7 @@ function visibleOrders() {
   const todayKey = orderDateKey();
   return orderCache.filter(order => {
     if (!matchesOrderScope(order, orderScope, todayKey) || (orderStage && order.stage !== orderStage)) return false;
-    const haystack = [orderTitle(order), order.buyer_name, orderNo(order), order.buyer_link, order.buyer_phone]
+    const haystack = [orderTitle(order), order.buyer_name, orderNo(order), order.buyer_link, order.buyer_phone, order.delivery_city]
       .join(' ').toLowerCase().replace(/ё/g, 'е');
     return terms.every(term => haystack.includes(term));
   });
@@ -2108,7 +2112,7 @@ async function orders() {
       <div class="orders-controls">
         <div class="orders-search">
           ${lineIcon(ICON.search)}
-          <input type="search" id="oSearch" aria-label="Поиск заказов" placeholder="Номер, клиент или товар" value="${esc(orderQ)}" autocomplete="off">
+          <input type="search" id="oSearch" aria-label="Поиск заказов" placeholder="Номер, город, клиент или товар" value="${esc(orderQ)}" autocomplete="off">
         </div>
         <select id="oStage" aria-label="Фильтр по статусу"><option value="">Все статусы</option>${ALL_STAGES.map(([k, l]) => `<option value="${k}"${k === orderStage ? ' selected' : ''}>${l}</option>`).join('')}</select>
       </div>
@@ -2167,7 +2171,7 @@ function orderRow(order, highlightId) {
     <td class="order-number"><button type="button" id="order-${id}" data-order-id="${id}" class="order-number-button" aria-label="Открыть заказ ${orderNo(order)}">${orderNo(order)}</button>${orderCreatedBadge(order)}</td>
     <td class="order-person"><div class="order-person-name"><strong>${esc(order.buyer_name || 'Клиент не указан')}</strong>
       ${contactUrl ? `<a href="${esc(contactUrl)}" class="order-contact-link" target="_blank" rel="noopener noreferrer" aria-label="Переписка с клиентом" title="Переписка с клиентом">${lineIcon(ICON.external)}</a>` : ''}
-      </div>${ownerName && ownerName !== '—' ? `<small>${esc(ownerName)}</small>` : ''}</td>
+      </div>${order.delivery_city ? `<small>${esc(order.delivery_city)}</small>` : ''}${ownerName && ownerName !== '—' ? `<small>${esc(ownerName)}</small>` : ''}</td>
     <td class="order-item"><span>${esc(orderTitle(order))}</span><small>${count} шт.${designs ? ' · Дизайн ' + designs : ''}</small></td>
     <td class="order-due${deadline.tone ? ' order-due-' + deadline.tone : ''}"><span>${esc(deadline.date)}</span>${deadline.label ? `<small>${esc(deadline.label)}</small>` : ''}</td>
     <td class="order-amount">${money(orderSum(order))}</td>
