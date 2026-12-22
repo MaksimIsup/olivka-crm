@@ -1300,6 +1300,31 @@ function paintBoard({ animate = false, selectMatchingStage = false } = {}) {
 let orderOpenRequest = 0;
 const pendingOrderDeletions = new Set();
 
+function deliverySummary(row) {
+  if (!row) return '';
+  const titles = {working:'Заполняется',draft:'Черновик',review:'Проверь в Ozon',created:'Заявка оформлена'};
+  const parts = ['Ozon Доставка', titles[row.phase] || 'Уточни статус в Ozon'];
+  if (row.phase==='created') {
+    if (Number.isInteger(row.fee)) parts.push(row.fee+' ₽');
+    parts.push(row.tracking ? 'Отправление № '+row.tracking : 'Номер пока недоступен');
+    if (Number.isInteger(row.seconds)) parts.push(row.seconds+' с');
+  }
+  return parts.join(' · ');
+}
+async function showDelivery(id, box) {
+  if (!box || !box.isConnected || me?.role!=='owner') return;
+  let row;
+  try {
+    [row]=await api('/rest/v1/rpc/olivka_delivery',{method:'POST',body:JSON.stringify({p_id:id})});
+    box.textContent=deliverySummary(row);
+  } catch {
+    box.textContent='Статус Ozon временно недоступен';
+  }
+  box.hidden=!box.textContent;
+  if (box.isConnected && (!row || row.phase==='working'))
+    setTimeout(()=>showDelivery(id,box),row ? 5000 : 15000);
+}
+
 async function openOrder(id, opener) {
   const request = ++orderOpenRequest;
   const openedFrom = route;
@@ -1376,6 +1401,7 @@ function renderOrderDrawer(o, isOwner, products, costs, tariff, opener, payrollS
           <h3 id="orderCustomerHeading">Покупатель</h3>
           <div class="order-drawer-grid">
             <label class="copy-field">Имя или компания<span class="copy-row"><input id="mBuyer" value="${esc(o.buyer_name || '')}"><button type="button" class="copy-btn" title="Скопировать" aria-label="Скопировать покупателя" onclick="copyField('mBuyer')">${lineIcon(ICON.copy)}</button></span></label>
+            ${isOwner ? '<output class="order-drawer-wide muted" id="ozonDeliveryStatus" aria-live="polite" hidden></output>' : ''}
             <label class="copy-field">Город<span class="copy-row"><input id="mDeliveryCity" maxlength="120" autocomplete="off" placeholder="Город получателя" value="${esc(o.delivery_city || '')}"><button type="button" class="copy-btn" aria-label="Скопировать город" onclick="copyField('mDeliveryCity')">${lineIcon(ICON.copy)}</button></span></label>
             <label class="copy-field"><span id="mBuyerLinkLabel">Ссылка на переписку</span><span class="copy-row"><input id="mLink" value="${esc(o.buyer_link || '')}" placeholder="t.me/…, vk.com/…" spellcheck="false" autocapitalize="off" autocorrect="off"><button type="button" class="copy-btn" title="Скопировать" id="mBuyerLinkCopy" aria-label="Скопировать ссылку" onclick="copyField('mLink', true)">${lineIcon(ICON.copy)}</button></span></label>
             ${buyerContact.phone ? '<label class="copy-field">Телефон<span class="copy-row"><input id="mBuyerPhone" value="'+esc(buyerContact.phone)+'" readonly><button type="button" class="copy-btn" title="Скопировать" aria-label="Скопировать телефон" onclick="copyField(\'mBuyerPhone\')">'+lineIcon(ICON.copy)+'</button></span></label>' : ''}
@@ -1432,6 +1458,7 @@ function renderOrderDrawer(o, isOwner, products, costs, tariff, opener, payrollS
   if (!drawer) return;
   if (switching) drawer.classList.add('order-switch');
   drawer.order = o;
+  if (isOwner) showDelivery(o.id, $('ozonDeliveryStatus'));
 
   const form = $('orderDrawerForm');
   const linkField = $('mLink');
